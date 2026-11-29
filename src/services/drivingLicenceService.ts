@@ -187,6 +187,49 @@ export async function getCurrentDrivingLicence(userId: string) {
 }
 
 /**
+ * Fetches the user's driving licence record specifically for eligibility evaluation.
+ * Does NOT filter out draft, pending, or rejected records so the eligibility engine
+ * can provide specific, actionable feedback to the user.
+ * Lookup strategy:
+ * 1. Checks for active is_current = true record (approved, pending, rejected, expired).
+ * 2. If none, checks for latest draft submission.
+ * 3. Returns null if user has never initiated a DL submission.
+ */
+export async function getRenterDrivingLicenceForEligibility(userId: string) {
+  // 1. Check for active/current record
+  const { data: currentDL, error: currentError } = await supabase
+    .from("renter_driving_licences")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("is_current", true)
+    .maybeSingle()
+
+  if (currentError) {
+    throw new Error(`Failed to load driving licence: ${currentError.message}`)
+  }
+
+  if (currentDL) {
+    return currentDL
+  }
+
+  // 2. If no current record, check for latest draft or prior submission
+  const { data: latestDL, error: latestError } = await supabase
+    .from("renter_driving_licences")
+    .select("*")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  if (latestError) {
+    throw new Error(`Failed to check driving licence submissions: ${latestError.message}`)
+  }
+
+  return latestDL || null
+}
+
+
+/**
  * Fetches an active draft submission for the renter to enable resume/retry.
  */
 export async function getActiveDraftDrivingLicence(userId: string) {
