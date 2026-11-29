@@ -27,6 +27,7 @@ import {
   getActiveDraftDrivingLicence,
   submitDrivingLicenceWorkflow
 } from "@/services/drivingLicenceService"
+import { isDateExpired } from "@/utils/renterEligibility"
 
 interface RenterDrivingLicenceCardProps {
   userId: string
@@ -51,7 +52,6 @@ export function RenterDrivingLicenceCard({ userId }: RenterDrivingLicenceCardPro
 
   const loadDL = React.useCallback(async () => {
     try {
-      setIsLoading(true)
       const data = await getCurrentDrivingLicence(userId)
       setCurrentDL(data)
     } catch (err: any) {
@@ -62,10 +62,26 @@ export function RenterDrivingLicenceCard({ userId }: RenterDrivingLicenceCardPro
   }, [userId])
 
   React.useEffect(() => {
+    let ignore = false
     if (userId) {
-      loadDL()
+      getCurrentDrivingLicence(userId)
+        .then((data) => {
+          if (!ignore) {
+            setCurrentDL(data)
+            setIsLoading(false)
+          }
+        })
+        .catch((err) => {
+          if (!ignore) {
+            console.error("[RenterDLCard] Failed to load DL:", err)
+            setIsLoading(false)
+          }
+        })
     }
-  }, [userId, loadDL])
+    return () => {
+      ignore = true
+    }
+  }, [userId])
 
   const handleOpenModal = async () => {
     setFormError(null)
@@ -106,8 +122,8 @@ export function RenterDrivingLicenceCard({ userId }: RenterDrivingLicenceCardPro
       setFormError("Please select at least one driving licence category.")
       return
     }
-    if (!expiryDate || new Date(expiryDate) <= new Date()) {
-      setFormError("Please provide a valid future expiry date.")
+    if (!expiryDate || isDateExpired(expiryDate)) {
+      setFormError("Please provide a valid expiry date that has not passed.")
       return
     }
     if (!frontFile && !existingFrontPath) {

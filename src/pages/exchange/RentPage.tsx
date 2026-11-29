@@ -53,6 +53,10 @@ import { UPIPaymentModal } from "@/components/UPIPaymentModal"
 import { ContactHandoffCard } from "@/components/ContactHandoffCard"
 import { StatusBadge } from "@/components/ui/StatusBadge"
 import { EmptyState } from "@/components/ui/EmptyState"
+import {
+  type EligibilityResult,
+} from "@/utils/renterEligibility"
+import { createRentalBookingWithEligibility } from "@/services/rentalBookingService"
 
 type VehicleType = "bicycle" | "e_scooter" | "car" | "motorcycle"
 
@@ -69,6 +73,11 @@ interface VehicleWithDetails {
   description: string
   status: "available" | "paused" | "archived"
   created_at: string
+  document_verification_status: string
+  grandfather_expires_at: string | null
+  ev_speed_class?: "low_speed_exempt" | "high_speed_registered" | null
+  ev_exemption_verified?: boolean
+  transmission_type?: "gearless" | "geared" | null
   owner?: {
     full_name: string | null
     university_name: string | null
@@ -145,6 +154,7 @@ export function RentPage() {
   const [startDate, setStartDate] = React.useState("")
   const [endDate, setEndDate] = React.useState("")
   const [isSubmittingBooking, setIsSubmittingBooking] = React.useState(false)
+  const [bookingEligibilityError, setBookingEligibilityError] = React.useState<EligibilityResult | null>(null)
 
   const bookingEstimate = React.useMemo(() => {
     return calculateRentalPricing({
@@ -200,13 +210,13 @@ export function RentPage() {
   // Fetch Available Vehicles
   const fetchVehicles = React.useCallback(async () => {
     try {
-      setIsLoading(true)
-      setFetchError(null)
       const { data: vehicleData, error: vErr } = await supabase
         .from("vehicles")
         .select(`
           id, owner_id, title, type, brand_model, hourly_rate, daily_rate,
           deposit_amount, pickup_location, description, status, created_at,
+          document_verification_status, grandfather_expires_at,
+          ev_speed_class, ev_exemption_verified, transmission_type,
           owner:public_profiles!vehicles_owner_id_fkey(full_name, university_name, verification_status)
         `)
         .eq("status", "available")
@@ -216,7 +226,7 @@ export function RentPage() {
 
       // Fetch primary images
       const vehicleIds = (vehicleData || []).map((v) => v.id)
-      let imageMap: Record<string, string> = {}
+      const imageMap: Record<string, string> = {}
       if (vehicleIds.length > 0) {
         const { data: imgData } = await supabase
           .from("vehicle_images")
@@ -297,10 +307,19 @@ export function RentPage() {
   }, [user])
 
   React.useEffect(() => {
-    void Promise.all([
-      fetchVehicles(),
-      user ? fetchUserRentals() : Promise.resolve(),
-    ])
+    let ignore = false
+    const run = async () => {
+      if (!ignore) {
+        await Promise.all([
+          fetchVehicles(),
+          user ? fetchUserRentals() : Promise.resolve(),
+        ])
+      }
+    }
+    void run()
+    return () => {
+      ignore = true
+    }
   }, [fetchVehicles, fetchUserRentals, user])
 
   // Handle Listing Creation with Profile Completeness Protection
@@ -427,70 +446,68 @@ export function RentPage() {
   }
 
   const proceedConfirmBooking = async () => {
+    // Acquire synchronous submission lock BEFORE ANY asynchronous operation
     if (isSubmittingBookingRef.current || isSubmittingBooking) return
-    if (!user || !bookingVehicle) return
-    if (!isVerified) {
-      toast.error("Student ID verification required before reserving vehicles.")
-      return
-    }
-    if (!startDate || !endDate) {
-      toast.error("Please select start and end reservation times.")
-      return
-    }
-
-    const start = new Date(startDate)
-    const end = new Date(endDate)
-
-    const pricing = calculateRentalPricing({
-      startDate,
-      endDate,
-      hourlyRate: bookingVehicle.hourly_rate,
-      dailyRate: bookingVehicle.daily_rate,
-      depositAmount: bookingVehicle.deposit_amount,
-    })
-
-    if (!pricing.isValid) {
-      toast.error(pricing.validationError || "Invalid reservation schedule.")
-      return
-    }
-
-    const calculatedTotal = pricing.rentalSubtotal
+    isSubmittingBookingRef.current = true
+    setIsSubmittingBooking(true)
 
     try {
-      isSubmittingBookingRef.current = true
-      setIsSubmittingBooking(true)
+      // Client profile completeness protection
+      if (!user || !bookingVehicle) return
+      if (!isVerified) {
+        toast.error("Student ID verification required before reserving vehicles.")
+        return
+      }
 
-      // 1. Authoritative server-side booking RPC
-      const { error: rpcErr } = await (supabase.rpc as any)("create_rental_booking", {
-        p_vehicle_id: bookingVehicle.id,
-        p_start_time: start.toISOString(),
-        p_end_time: end.toISOString(),
-        p_renter_notes: null,
+      if (!startDate || !endDate) {
+        toast.error("Please select start and end reservation times.")
+        return
+      }
+
+      const start = new Date(startDate)
+      const end = new Date(endDate)
+
+      const pricing = calculateRentalPricing({
+        startDate,
+        endDate,
+        hourlyRate: bookingVehicle.hourly_rate,
+        dailyRate: bookingVehicle.daily_rate,
+        depositAmount: bookingVehicle.deposit_amount,
       })
 
-      if (rpcErr) {
-        // Fallback to direct insert if RPC not yet deployed in remote schema cache
-        const isMissingRpc =
-          rpcErr.message?.includes("schema cache") ||
-          rpcErr.code === "PGRST202" ||
-          rpcErr.code === "42883"
-
-        if (isMissingRpc) {
-          const { error: insertErr } = await supabase.from("rental_requests").insert({
-            vehicle_id: bookingVehicle.id,
-            renter_id: user.id,
-            owner_id: bookingVehicle.owner_id,
-            start_time: start.toISOString(),
-            end_time: end.toISOString(),
-            total_price: calculatedTotal,
-            deposit_amount: bookingVehicle.deposit_amount || 0,
-            status: "pending",
-          })
-          if (insertErr) throw insertErr
-        } else {
-          throw rpcErr
-        }
+      if (!pricing.isValid) {
+        toast.error(pricing.validationError || "Invalid reservation schedule.")
+        return
       }
+
+      const bookingResult = await createRentalBookingWithEligibility({
+        userId: user.id,
+        vehicle: bookingVehicle,
+        startTime: start,
+        endTime: end,
+      })
+      if (!bookingResult.submitted) {
+        const { eligibility } = bookingResult
+        setBookingEligibilityError(eligibility)
+        const canManageInProfile =
+          eligibility.reason !== "LOOKUP_FAILED" &&
+          eligibility.reason !== "UNRESOLVED_REQUIREMENT"
+
+        if (canManageInProfile) {
+          toast.error(eligibility.message, {
+            action: {
+              label: "Go to Profile",
+              onClick: () => navigate("/profile")
+            },
+            duration: 8000
+          })
+        } else {
+          toast.error(eligibility.message)
+        }
+        return
+      }
+
+      setBookingEligibilityError(null)
 
       toast.success("Rental request submitted! Awaiting owner confirmation.")
       setBookingVehicle(null)
@@ -498,10 +515,12 @@ export function RentPage() {
       setEndDate("")
       await fetchUserRentals()
       setActiveTab("manage")
-    } catch (err: any) {
-      console.error("[RentPage] Booking request error:", err)
-      toast.error(err.message || "Failed to submit booking request.")
+    } catch (rpcErr: unknown) {
+      console.error("[RentPage] Booking request error:", rpcErr)
+      const message = rpcErr instanceof Error ? rpcErr.message : "Failed to submit booking request."
+      toast.error(message)
     } finally {
+      // Release submission lock and loading state in ALL paths
       isSubmittingBookingRef.current = false
       setIsSubmittingBooking(false)
     }
@@ -912,7 +931,10 @@ export function RentPage() {
                       ) : (
                         <Button
                           size="sm"
-                          onClick={() => setBookingVehicle(vehicle)}
+                          onClick={() => {
+                            setBookingEligibilityError(null)
+                            setBookingVehicle(vehicle)
+                          }}
                           className="w-full text-xs font-semibold cursor-pointer shadow-xs gap-1.5"
                         >
                           <KeyRound className="size-3.5" />
@@ -1378,7 +1400,15 @@ export function RentPage() {
       </Dialog>
 
       {/* Booking Modal */}
-      <Dialog open={!!bookingVehicle} onOpenChange={(open) => !open && setBookingVehicle(null)}>
+      <Dialog
+        open={!!bookingVehicle}
+        onOpenChange={(open) => {
+          if (!open) {
+            setBookingVehicle(null)
+            setBookingEligibilityError(null)
+          }
+        }}
+      >
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="text-base font-semibold">Reserve {bookingVehicle?.title}</DialogTitle>
@@ -1401,6 +1431,36 @@ export function RentPage() {
                   : `${bookingVehicle?.daily_rate}/day (₹${bookingEstimate.effectiveHourlyRate}/hr)`}
               </p>
             </div>
+
+            {bookingEligibilityError && (
+              <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-destructive text-xs space-y-2">
+                <div className="flex items-start gap-2">
+                  <ShieldAlert className="size-4 shrink-0 text-destructive mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-semibold">Licence Verification Required</p>
+                    <p className="leading-relaxed">{bookingEligibilityError.message}</p>
+                  </div>
+                </div>
+                {bookingEligibilityError.reason !== "LOOKUP_FAILED" &&
+                  bookingEligibilityError.reason !== "UNRESOLVED_REQUIREMENT" && (
+                    <div className="flex justify-end pt-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setBookingVehicle(null)
+                          setBookingEligibilityError(null)
+                          navigate("/profile")
+                        }}
+                        className="text-xs h-7 border-destructive/40 text-destructive hover:bg-destructive/15 cursor-pointer font-medium"
+                      >
+                        Go to Profile to Manage Licence
+                      </Button>
+                    </div>
+                  )}
+              </div>
+            )}
 
             <div className="space-y-1">
               <Label htmlFor="b-start" className="text-xs">Start Date & Time</Label>
