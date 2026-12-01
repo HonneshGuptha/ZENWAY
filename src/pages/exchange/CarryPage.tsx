@@ -32,6 +32,8 @@ import {
   ShieldAlert,
   Navigation,
   Clock,
+  CheckCircle2,
+  QrCode,
   X,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -49,6 +51,14 @@ import { StatusBadge } from "@/components/ui/StatusBadge"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { useProfileGuard } from "@/hooks/useProfileGuard"
 import { ProfileCompletionModal } from "@/components/profile/ProfileCompletionModal"
+import { UPIPaymentModal } from "@/components/UPIPaymentModal"
+import {
+  confirmCarryDelivery,
+  confirmCarryPaymentReceived,
+  evaluateCarryDeliveryState,
+  markCarryInTransit,
+  reportCarryPaymentSent,
+} from "@/services/carryDeliveryService"
 
 type PackageSize = "envelope" | "small_box" | "backpack" | "medium_box"
 
@@ -66,12 +76,20 @@ interface CarryRequestWithDetails {
   reward_amount: number
   pickup_photo_path: string | null
   status: "open" | "accepted" | "in_transit" | "delivered" | "cancelled"
+  requester_confirmed_at?: string | null
+  carrier_confirmed_at?: string | null
+  payment_status?: string | null
+  payment_arrangement?: string | null
   created_at: string
   requester?: {
     full_name: string | null
     university_name: string | null
     verification_status: string | null
   }
+  carrier?: {
+    full_name: string | null
+    upi_id?: string | null
+  } | null
 }
 
 interface CarryOfferItem {
@@ -89,6 +107,10 @@ interface CarryOfferItem {
     reward_amount: number
     status: string
     requester_id?: string
+    assigned_carrier_id?: string | null
+    requester_confirmed_at?: string | null
+    carrier_confirmed_at?: string | null
+    payment_status?: string | null
   }
   carrier?: {
     full_name: string | null
@@ -161,11 +183,26 @@ export function CarryPage() {
     title: "",
   })
 
+  // UPI Payment Modal
+  const [showUPI, setShowUPI] = React.useState(false)
+  const [upiPaymentData, setUpiPaymentData] = React.useState<{
+    amount: number
+    txId: string
+    requestId?: string
+    payeeName?: string
+    payeeUpi?: string | null
+    isPayer?: boolean
+  }>({
+    amount: 0,
+    txId: "",
+    payeeName: "Carrier",
+    payeeUpi: null,
+    isPayer: false,
+  })
+
   // Fetch Open Carry Requests
   const fetchCarryRequests = React.useCallback(async () => {
     try {
-      setIsLoading(true)
-      setFetchError(null)
       const { data, error } = await supabase
         .from("carry_requests")
         .select(`
@@ -205,7 +242,9 @@ export function CarryPage() {
           .select(`
             id, requester_id, assigned_carrier_id, accepted_offer_id, item_title,
             item_description, item_size, pickup_location, delivery_location,
-            needed_by, reward_amount, pickup_photo_path, status, created_at
+            needed_by, reward_amount, pickup_photo_path, status,
+            requester_confirmed_at, carrier_confirmed_at, payment_status, payment_arrangement, created_at,
+            carrier:public_profiles!carry_requests_assigned_carrier_id_fkey(full_name, upi_id)
           `)
           .eq("requester_id", user.id)
           .order("created_at", { ascending: false }),
@@ -213,7 +252,10 @@ export function CarryPage() {
           .from("carry_offers")
           .select(`
             id, request_id, carrier_id, message, proposed_delivery_time, status, created_at,
-            request:carry_requests!carry_offers_request_id_fkey(item_title, pickup_location, delivery_location, reward_amount, status, requester_id),
+            request:carry_requests!carry_offers_request_id_fkey(
+              item_title, pickup_location, delivery_location, reward_amount, status,
+              requester_id, assigned_carrier_id, requester_confirmed_at, carrier_confirmed_at, payment_status
+            ),
             carrier:public_profiles!carry_offers_carrier_id_fkey(full_name, university_name)
           `)
           .eq("carrier_id", user.id)
@@ -247,10 +289,19 @@ export function CarryPage() {
   }, [user])
 
   React.useEffect(() => {
-    void Promise.all([
-      fetchCarryRequests(),
-      user ? fetchUserCarryData() : Promise.resolve(),
-    ])
+    let ignore = false
+    const run = async () => {
+      if (!ignore) {
+        await Promise.all([
+          fetchCarryRequests(),
+          user ? fetchUserCarryData() : Promise.resolve(),
+        ])
+      }
+    }
+    void run()
+    return () => {
+      ignore = true
+    }
   }, [fetchCarryRequests, fetchUserCarryData, user])
 
   // Create Request Handler with Profile Completeness Protection
@@ -393,17 +444,13 @@ export function CarryPage() {
     }
   }
 
-  // Update Status: In Transit
+  // Update Status: In Transit (Assigned Carrier only)
   const handleMarkInTransit = async (requestId: string) => {
     if (actionLoadingIdRef.current) return
     try {
       actionLoadingIdRef.current = requestId
       setActionLoadingId(requestId)
-      const { error } = await supabase
-        .from("carry_requests")
-        .update({ status: "in_transit" })
-        .eq("id", requestId)
-      if (error) throw error
+      await markCarryInTransit(requestId)
       toast.success("Package marked in-transit.")
       await fetchUserCarryData()
     } catch (err: any) {
@@ -415,22 +462,62 @@ export function CarryPage() {
     }
   }
 
-  // Update Status: Delivered
-  const handleMarkDelivered = async (requestId: string) => {
+  // Mutual Delivery Confirmation via confirm_mutual_completion RPC
+  const handleConfirmDelivery = async (requestId: string) => {
     if (actionLoadingIdRef.current) return
     try {
       actionLoadingIdRef.current = requestId
       setActionLoadingId(requestId)
-      const { error } = await supabase
-        .from("carry_requests")
-        .update({ status: "delivered" })
-        .eq("id", requestId)
-      if (error) throw error
-      toast.success("Package marked as delivered!")
+      const res = await confirmCarryDelivery(requestId)
+      if (res.fully_completed) {
+        toast.success("Delivery confirmed and marked as delivered!")
+      } else {
+        toast.success("Delivery confirmed! Waiting for your peer to confirm.")
+      }
       await fetchUserCarryData()
     } catch (err: any) {
-      console.error("[CarryPage] Delivered error:", err)
-      toast.error(err.message || "Failed to mark delivered.")
+      console.error("[CarryPage] Confirm delivery error:", err)
+      toast.error(err.message || "Failed to confirm delivery.")
+    } finally {
+      actionLoadingIdRef.current = null
+      setActionLoadingId(null)
+    }
+  }
+
+  // Requester Action - Open UPI Modal after mutual delivery completion
+  const handleOpenRequesterUPI = (req: CarryRequestWithDetails) => {
+    const rewardAmount = Number(req.reward_amount ?? 0)
+    setUpiPaymentData({
+      amount: rewardAmount,
+      txId: req.id,
+      requestId: req.id,
+      payeeName: req.carrier?.full_name || "Assigned Carrier",
+      payeeUpi: req.carrier?.upi_id || null,
+      isPayer: true,
+    })
+    setShowUPI(true)
+  }
+
+  // Requester Action - Report Payment Sent
+  const handleReportPaid = async (utr?: string) => {
+    if (!upiPaymentData.requestId) return
+    await reportCarryPaymentSent(upiPaymentData.requestId, utr)
+    toast.success("Payment reported sent! Carrier will verify and confirm receipt.")
+    await fetchUserCarryData()
+  }
+
+  // Carrier Action - Confirm Payment Received
+  const handleConfirmPaymentReceived = async (requestId: string) => {
+    if (actionLoadingIdRef.current) return
+    try {
+      actionLoadingIdRef.current = requestId
+      setActionLoadingId(requestId)
+      await confirmCarryPaymentReceived(requestId)
+      toast.success("Payment confirmed as received! Delivery finalized.")
+      await fetchUserCarryData()
+    } catch (err: any) {
+      console.error("[CarryPage] Confirm payment received error:", err)
+      toast.error(err.message || "Failed to confirm payment receipt.")
     } finally {
       actionLoadingIdRef.current = null
       setActionLoadingId(null)
@@ -610,6 +697,7 @@ export function CarryPage() {
               description="No classmates have posted package delivery requests yet. Need a book, charger, or package moved across campus? Post your request!"
               actionLabel={user ? "Post Delivery Request" : undefined}
               onAction={user ? () => setIsCreateModalOpen(true) : undefined}
+              className={user ? "lg:pb-32" : ""}
             />
           ) : filteredRequests.length === 0 ? (
             <EmptyState
@@ -765,7 +853,17 @@ export function CarryPage() {
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {myRequests.map((req) => (
+                {myRequests.map((req) => {
+                  const evalState = evaluateCarryDeliveryState({
+                    requestStatus: req.status,
+                    requesterConfirmedAt: req.requester_confirmed_at,
+                    carrierConfirmedAt: req.carrier_confirmed_at,
+                    paymentStatus: req.payment_status,
+                    rewardAmount: req.reward_amount,
+                    userRole: "requester",
+                  })
+
+                  return (
                   <Card key={req.id} className="border-border/80">
                     <CardHeader className="p-4 pb-2">
                       <div className="flex items-start justify-between">
@@ -775,12 +873,15 @@ export function CarryPage() {
                             {req.pickup_location} → {req.delivery_location}
                           </CardDescription>
                         </div>
-                        <StatusBadge status={req.status} showIcon />
+                        <StatusBadge status={evalState.displayStatus} showIcon />
                       </div>
                     </CardHeader>
-                    <CardContent className="p-4 pt-1 space-y-1 text-xs text-muted-foreground">
+                    <CardContent className="p-4 pt-1 space-y-1.5 text-xs text-muted-foreground">
                       <p>Reward fee: <span className="font-semibold text-foreground">₹{req.reward_amount}</span></p>
                       <p>Package size: <span className="capitalize">{req.item_size.replace(/_/g, " ")}</span></p>
+                      {(req.status === "accepted" || req.status === "in_transit" || req.status === "delivered") && evalState.helperText && (
+                        <p className="text-[11px] text-foreground/80 font-medium pt-0.5">{evalState.helperText}</p>
+                      )}
                       {(req.status === "accepted" || req.status === "in_transit" || req.status === "delivered") && (
                         <ContactHandoffCard
                           service="carry"
@@ -805,15 +906,9 @@ export function CarryPage() {
                       )}
                       {req.status === "accepted" && (
                         <div className="flex items-center gap-2 flex-wrap">
-                          <Button
-                            size="sm"
-                            disabled={actionLoadingId === req.id}
-                            onClick={() => handleMarkInTransit(req.id)}
-                            className="text-xs h-8 cursor-pointer gap-1.5"
-                          >
-                            {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
-                            <span>Mark In-Transit</span>
-                          </Button>
+                          <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                            Awaiting Carrier Pickup
+                          </Badge>
                           <Button
                             variant="outline"
                             size="sm"
@@ -832,15 +927,22 @@ export function CarryPage() {
                       )}
                       {req.status === "in_transit" && (
                         <div className="flex items-center gap-2 flex-wrap">
-                          <Button
-                            size="sm"
-                            disabled={actionLoadingId === req.id}
-                            onClick={() => handleMarkDelivered(req.id)}
-                            className="text-xs h-8 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer gap-1.5"
-                          >
-                            {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
-                            <span>Confirm Delivery Handoff</span>
-                          </Button>
+                          {evalState.canConfirmDelivery && (
+                            <Button
+                              size="sm"
+                              disabled={actionLoadingId === req.id}
+                              onClick={() => handleConfirmDelivery(req.id)}
+                              className="text-xs h-8 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer gap-1.5"
+                            >
+                              {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
+                              <span>Confirm Delivery</span>
+                            </Button>
+                          )}
+                          {evalState.isAwaitingPeerConfirmation && (
+                            <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                              Confirmed — Waiting for Carrier
+                            </Badge>
+                          )}
                           <Button
                             variant="outline"
                             size="sm"
@@ -858,19 +960,39 @@ export function CarryPage() {
                         </div>
                       )}
                       {req.status === "delivered" && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setReviewDelivery(req)}
-                          className="text-xs h-8 gap-1.5 cursor-pointer"
-                        >
-                          <Star className="size-3.5 text-amber-500 fill-amber-500" />
-                          <span>Rate Carrier</span>
-                        </Button>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {evalState.canOpenUPI && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleOpenRequesterUPI(req)}
+                              className="text-xs h-8 gap-1.5 cursor-pointer text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10"
+                            >
+                              <QrCode className="size-3.5" />
+                              <span>Pay via UPI</span>
+                            </Button>
+                          )}
+                          {evalState.isAwaitingReceipt && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                              <CheckCircle2 className="size-3 text-emerald-600" />
+                              <span>Payment Reported • Awaiting Carrier Receipt</span>
+                            </span>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setReviewDelivery(req)}
+                            className="text-xs h-8 gap-1.5 cursor-pointer"
+                          >
+                            <Star className="size-3.5 text-amber-500 fill-amber-500" />
+                            <span>Rate Carrier</span>
+                          </Button>
+                        </div>
                       )}
                     </CardFooter>
                   </Card>
-                ))}
+                  )
+                })}
               </div>
             )}
 
@@ -931,7 +1053,18 @@ export function CarryPage() {
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {mySentOffers.map((offer) => (
+                {mySentOffers.map((offer) => {
+                  const evalState = evaluateCarryDeliveryState({
+                    requestStatus: offer.request?.status,
+                    offerStatus: offer.status,
+                    requesterConfirmedAt: offer.request?.requester_confirmed_at,
+                    carrierConfirmedAt: offer.request?.carrier_confirmed_at,
+                    paymentStatus: offer.request?.payment_status,
+                    rewardAmount: offer.request?.reward_amount,
+                    userRole: "carrier",
+                  })
+
+                  return (
                   <Card key={offer.id} className="border-border/80">
                     <CardHeader className="p-4 pb-2">
                       <div className="flex items-start justify-between">
@@ -941,12 +1074,15 @@ export function CarryPage() {
                             {offer.request?.pickup_location} → {offer.request?.delivery_location}
                           </CardDescription>
                         </div>
-                        <StatusBadge status={offer.status} showIcon />
+                        <StatusBadge status={evalState.displayStatus} showIcon />
                       </div>
                     </CardHeader>
-                    <CardContent className="p-4 pt-1 space-y-1 text-xs text-muted-foreground">
+                    <CardContent className="p-4 pt-1 space-y-1.5 text-xs text-muted-foreground">
                       <p>Fee reward: <span className="font-semibold text-foreground">₹{offer.request?.reward_amount}</span></p>
                       {offer.message && <p className="italic text-[11px]">"{offer.message}"</p>}
+                      {offer.status === "accepted" && evalState.helperText && (
+                        <p className="text-[11px] text-foreground/80 font-medium pt-0.5">{evalState.helperText}</p>
+                      )}
                       {offer.status === "accepted" && (
                         <ContactHandoffCard
                           service="carry"
@@ -955,7 +1091,46 @@ export function CarryPage() {
                       )}
                     </CardContent>
                     {offer.status === "accepted" && (
-                      <CardFooter className="p-4 pt-2 border-t border-border/60 flex items-center justify-end">
+                      <CardFooter className="p-4 pt-2 border-t border-border/60 flex items-center justify-end gap-2 flex-wrap">
+                        {evalState.canMarkInTransit && (
+                          <Button
+                            size="sm"
+                            disabled={actionLoadingId === offer.request_id}
+                            onClick={() => handleMarkInTransit(offer.request_id)}
+                            className="text-xs h-7 cursor-pointer gap-1.5"
+                          >
+                            {actionLoadingId === offer.request_id && <Loader2 className="size-3 animate-spin" />}
+                            <span>Mark In-Transit</span>
+                          </Button>
+                        )}
+                        {evalState.canConfirmDelivery && (
+                          <Button
+                            size="sm"
+                            disabled={actionLoadingId === offer.request_id}
+                            onClick={() => handleConfirmDelivery(offer.request_id)}
+                            className="text-xs h-7 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer gap-1.5"
+                          >
+                            {actionLoadingId === offer.request_id && <Loader2 className="size-3 animate-spin" />}
+                            <span>Confirm Delivery</span>
+                          </Button>
+                        )}
+                        {evalState.isAwaitingPeerConfirmation && (
+                          <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                            Confirmed — Waiting for Requester
+                          </Badge>
+                        )}
+                        {evalState.canConfirmPaymentReceipt && (
+                          <Button
+                            size="sm"
+                            disabled={actionLoadingId === offer.request_id}
+                            onClick={() => handleConfirmPaymentReceived(offer.request_id)}
+                            className="text-xs h-7 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer gap-1.5"
+                          >
+                            {actionLoadingId === offer.request_id && <Loader2 className="size-3 animate-spin" />}
+                            <CheckCircle2 className="size-3" />
+                            <span>Confirm Payment Received</span>
+                          </Button>
+                        )}
                         <Button
                           size="sm"
                           variant="outline"
@@ -968,7 +1143,8 @@ export function CarryPage() {
                       </CardFooter>
                     )}
                   </Card>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
@@ -1430,6 +1606,22 @@ export function CarryPage() {
           }}
         />
       )}
+      {/* UPI Payment Modal */}
+      {showUPI && (
+        <UPIPaymentModal
+          key={upiPaymentData.txId || "carry-upi"}
+          isOpen={showUPI}
+          onClose={() => setShowUPI(false)}
+          payeeUpi={upiPaymentData.payeeUpi || null}
+          payeeName={upiPaymentData.payeeName || "Assigned Carrier"}
+          amount={upiPaymentData.amount}
+          txId={upiPaymentData.txId}
+          service="carry"
+          isPayer={upiPaymentData.isPayer}
+          onReportPaid={handleReportPaid}
+        />
+      )}
+
       {/* Incomplete Profile Completion Modal (Zero Data Loss) */}
       <ProfileCompletionModal
         isOpen={profileGuard.isModalOpen}

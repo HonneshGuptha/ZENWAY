@@ -3,26 +3,9 @@ import L from "leaflet"
 import { Compass, Navigation } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { calculateRoute, type RouteResult } from "@/lib/routing"
+import { type CampusLocation } from "@/constants/campus"
 
-export interface CampusLocation {
-  name: string
-  lat: number
-  lng: number
-  category?: "academic" | "hostel" | "transit" | "gate" | "general"
-}
-
-export const CAMPUS_LANDMARKS: CampusLocation[] = [
-  { name: "MSRUAS Main Gate (New BEL Road)", lat: 13.0298, lng: 77.5658, category: "gate" },
-  { name: "Faculty of Engineering & Tech (FET)", lat: 13.0315, lng: 77.5640, category: "academic" },
-  { name: "MSRUAS Central Library", lat: 13.0308, lng: 77.5645, category: "academic" },
-  { name: "Student Hostels (West Gate)", lat: 13.0322, lng: 77.5630, category: "hostel" },
-  { name: "Campus Sports Complex & Gym", lat: 13.0328, lng: 77.5652, category: "academic" },
-  { name: "Mathikere Bus Stand & Junction", lat: 13.0335, lng: 77.5585, category: "transit" },
-  { name: "Yeshwanthpur Metro Station", lat: 13.0235, lng: 77.5503, category: "transit" },
-  { name: "MSRIT Campus Connect Gate", lat: 13.0301, lng: 77.5635, category: "gate" },
-  { name: "Peenya Campus Block", lat: 13.0280, lng: 77.5180, category: "academic" },
-  { name: "Hebbal Flyover Junction", lat: 13.0358, lng: 77.5970, category: "transit" },
-]
+export type { CampusLocation }
 
 interface CampusMapProps {
   initialLat?: number
@@ -160,9 +143,10 @@ export function CampusMap({
       })
     } else if (selectedLocation) {
       map.setView([selectedLocation.lat, selectedLocation.lng], 15)
-      setRouteInfo(null)
     }
   }, [selectedLocation, destinationLocation, showRoute])
+
+  const effectiveRouteInfo = (showRoute && selectedLocation && destinationLocation) ? routeInfo : null
 
   const handleCenterCampus = () => {
     if (mapInstanceRef.current) {
@@ -175,10 +159,10 @@ export function CampusMap({
       <div ref={mapContainerRef} style={{ height, width: "100%" }} className="z-10" />
 
       {/* Floating Route Summary Badge */}
-      {routeInfo && (
+      {effectiveRouteInfo && (
         <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-background/95 backdrop-blur-md border border-border shadow-md text-xs font-semibold text-foreground">
           <Navigation className="size-3.5 text-primary" />
-          <span>{routeInfo.summary}</span>
+          <span>{effectiveRouteInfo.summary}</span>
         </div>
       )}
 

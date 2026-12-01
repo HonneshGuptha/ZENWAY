@@ -44,13 +44,8 @@ export function ActivityPage() {
   const [fetchError, setFetchError] = React.useState<string | null>(null)
 
   const fetchAllActivities = React.useCallback(async () => {
-    if (!user) {
-      setIsLoading(false)
-      return
-    }
+    if (!user) return
     try {
-      setIsLoading(true)
-      setFetchError(null)
       const list: UnifiedActivityItem[] = []
 
       // 1. RENT: as renter
@@ -186,19 +181,21 @@ export function ActivityPage() {
         .from("carry_offers")
         .select(`
           id, status, created_at,
-          request:carry_requests!carry_offers_request_id_fkey(item_title, pickup_location, delivery_location, reward_amount)
+          request:carry_requests!carry_offers_request_id_fkey(item_title, pickup_location, delivery_location, reward_amount, status)
         `)
         .eq("carrier_id", user.id)
 
       if (carryAsCarrier) {
         carryAsCarrier.forEach((c: any) => {
+          const effectiveStatus =
+            c.status === "accepted" && c.request?.status ? c.request.status : c.status
           list.push({
             id: c.id,
             service: "carry",
             role: "provider",
             title: `${c.request?.item_title || "Item Delivery"} (Carrier Offer)`,
             subtitle: `${c.request?.pickup_location} → ${c.request?.delivery_location}`,
-            status: c.status,
+            status: effectiveStatus,
             amount: c.request?.reward_amount || 0,
             timestamp: c.created_at,
             rawItem: c,
@@ -219,7 +216,16 @@ export function ActivityPage() {
   }, [user])
 
   React.useEffect(() => {
-    fetchAllActivities()
+    let ignore = false
+    const run = async () => {
+      if (!ignore) {
+        await fetchAllActivities()
+      }
+    }
+    void run()
+    return () => {
+      ignore = true
+    }
   }, [fetchAllActivities])
 
   const filteredList = activities.filter((item) => {

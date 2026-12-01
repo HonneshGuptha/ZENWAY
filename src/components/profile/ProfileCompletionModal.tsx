@@ -51,20 +51,21 @@ export function ProfileCompletionModal({
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
 
   // Sync state whenever modal opens or profile changes
-  React.useEffect(() => {
-    if (isOpen && profile) {
-      setUniversity(profile.university_name || DEFAULT_UNIVERSITY)
-      const rawDigits = (profile.phone_number || (profile as any).phone || "").replace(/\D/g, "")
-      const tenDigits =
-        rawDigits.length === 12 && rawDigits.startsWith("91")
-          ? rawDigits.slice(2)
-          : rawDigits.length === 11 && rawDigits.startsWith("0")
-            ? rawDigits.slice(1)
-            : rawDigits
-      setPhone(tenDigits)
-      setErrorMessage(null)
-    }
-  }, [isOpen, profile])
+  const [syncedKey, setSyncedKey] = React.useState<string | null>(null)
+  const currentKey = isOpen && profile ? `${profile.id}:${profile.university_name}:${profile.phone_number}` : null
+  if (currentKey && currentKey !== syncedKey) {
+    setSyncedKey(currentKey)
+    setUniversity(profile?.university_name || DEFAULT_UNIVERSITY)
+    const rawDigits = (profile?.phone_number || (profile as any).phone || "").replace(/\D/g, "")
+    const tenDigits =
+      rawDigits.length === 12 && rawDigits.startsWith("91")
+        ? rawDigits.slice(2)
+        : rawDigits.length === 11 && rawDigits.startsWith("0")
+          ? rawDigits.slice(1)
+          : rawDigits
+    setPhone(tenDigits)
+    setErrorMessage(null)
+  }
 
   const handleSaveAndContinue = async (e: React.FormEvent) => {
     e.preventDefault()

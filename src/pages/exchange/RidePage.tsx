@@ -35,11 +35,19 @@ import {
   Lock,
   GraduationCap,
   Check,
+  CheckCircle2,
 } from "lucide-react"
 import { toast } from "sonner"
 import { deduplicateById } from "@/utils/deduplicate"
 import { pageTransitionVariants } from "@/lib/motion"
 import { formatReadableDateTime } from "@/utils/formatters"
+import {
+  evaluateRideBookingState,
+  confirmRideCompletion,
+  reportRidePaymentSent,
+  confirmRidePaymentReceived,
+  type RideUserRole,
+} from "@/services/rideCompletionService"
 import {
   CAMPUS_LOCATION,
   POPULAR_LOCALITIES,
@@ -87,8 +95,13 @@ interface RideRequestItem {
   ride_id: string
   passenger_id: string
   seats_requested: number
+  total_price?: number
   pickup_note: string | null
-  status: "pending" | "accepted" | "rejected" | "cancelled"
+  status: "pending" | "accepted" | "rejected" | "cancelled" | "completed"
+  payment_status?: string | null
+  payment_arrangement?: string | null
+  passenger_confirmed_at?: string | null
+  driver_confirmed_at?: string | null
   created_at: string
   ride?: {
     origin_name: string
@@ -110,7 +123,7 @@ interface RideRequestItem {
 }
 
 export function RidePage() {
-  const { user, profile, isVerified } = useAuth()
+  const { user, isVerified } = useAuth()
   const { navigate } = useRouter()
 
   const [activeTab, setActiveTab] = React.useState<"browse" | "manage">("browse")
@@ -178,18 +191,24 @@ export function RidePage() {
   // UPI Payment Modal
   const [showUPI, setShowUPI] = React.useState(false)
   const profileGuard = useProfileGuard()
-  const [upiPaymentData, setUpiPaymentData] = React.useState<{ amount: number; txId: string; payeeName?: string; payeeUpi?: string | null }>({
+  const [upiPaymentData, setUpiPaymentData] = React.useState<{
+    amount: number
+    txId: string
+    payeeName?: string
+    payeeUpi?: string | null
+    requestId?: string
+    isPayer?: boolean
+  }>({
     amount: 0,
     txId: "",
     payeeName: "Student Peer",
     payeeUpi: null,
+    isPayer: false,
   })
 
   // Fetch Available Rides
   const fetchRides = React.useCallback(async () => {
     try {
-      setIsLoading(true)
-      setFetchError(null)
       const { data, error } = await supabase
         .from("rides")
         .select(`
@@ -237,7 +256,8 @@ export function RidePage() {
         supabase
           .from("ride_requests")
           .select(`
-            id, ride_id, passenger_id, seats_requested, pickup_note, status, created_at,
+            id, ride_id, passenger_id, seats_requested, total_price, pickup_note, status,
+            payment_status, payment_arrangement, passenger_confirmed_at, driver_confirmed_at, created_at,
             ride:rides(origin_name, destination_name, departure_time, price_per_seat, available_seats, driver_id, driver:public_profiles!rides_driver_id_fkey(full_name, upi_id)),
             passenger:public_profiles!ride_requests_passenger_id_fkey(full_name, university_name, upi_id)
           `)
@@ -259,7 +279,8 @@ export function RidePage() {
         const { data: incomingData } = await supabase
           .from("ride_requests")
           .select(`
-            id, ride_id, passenger_id, seats_requested, pickup_note, status, created_at,
+            id, ride_id, passenger_id, seats_requested, total_price, pickup_note, status,
+            payment_status, payment_arrangement, passenger_confirmed_at, driver_confirmed_at, created_at,
             ride:rides(origin_name, destination_name, departure_time, price_per_seat, available_seats, driver_id, driver:public_profiles!rides_driver_id_fkey(full_name, upi_id)),
             passenger:public_profiles!ride_requests_passenger_id_fkey(full_name, university_name, upi_id)
           `)
@@ -297,11 +318,20 @@ export function RidePage() {
   }, [])
 
   React.useEffect(() => {
-    void Promise.all([
-      fetchRides(),
-      fetchApprovedHubs(),
-      user ? fetchUserRides() : Promise.resolve(),
-    ])
+    let ignore = false
+    const run = async () => {
+      if (!ignore) {
+        await Promise.all([
+          fetchRides(),
+          fetchApprovedHubs(),
+          user ? fetchUserRides() : Promise.resolve(),
+        ])
+      }
+    }
+    void run()
+    return () => {
+      ignore = true
+    }
   }, [fetchRides, fetchApprovedHubs, fetchUserRides, user])
 
   // Student Hub Suggestion Handler
@@ -554,6 +584,72 @@ export function RidePage() {
     }
   }
 
+  // Phase B2: Participant Action - Mutual Completion Confirmation
+  const handleConfirmCompletion = async (requestId: string, role: RideUserRole) => {
+    if (actionLoadingIdRef.current) return
+    try {
+      actionLoadingIdRef.current = requestId
+      setActionLoadingId(requestId)
+      const res = await confirmRideCompletion(requestId)
+      if (res.fully_completed) {
+        toast.success("Trip completed! Both driver and passenger have confirmed completion.")
+      } else {
+        toast.success(
+          role === "driver"
+            ? "Drop-off confirmed! Awaiting passenger confirmation to finalize trip."
+            : "Completion confirmed! Awaiting driver confirmation to finalize trip."
+        )
+      }
+      await fetchUserRides()
+    } catch (err: any) {
+      console.error("[RidePage] Confirm completion error:", err)
+      toast.error(err.message || "Failed to confirm completion.")
+    } finally {
+      actionLoadingIdRef.current = null
+      setActionLoadingId(null)
+    }
+  }
+
+  // Phase B2: Driver Action - Confirm Payment Received
+  const handleConfirmPaymentReceived = async (requestId: string) => {
+    if (actionLoadingIdRef.current) return
+    try {
+      actionLoadingIdRef.current = requestId
+      setActionLoadingId(requestId)
+      await confirmRidePaymentReceived(requestId)
+      toast.success("Payment confirmed as received! Transaction finalized.")
+      await fetchUserRides()
+    } catch (err: any) {
+      console.error("[RidePage] Confirm payment received error:", err)
+      toast.error(err.message || "Failed to confirm payment receipt.")
+    } finally {
+      actionLoadingIdRef.current = null
+      setActionLoadingId(null)
+    }
+  }
+
+  // Phase B2: Passenger Action - Open UPI Payment Modal (Only after completion where applicable)
+  const handleOpenPassengerUPI = (req: RideRequestItem) => {
+    const bookedAmount = Number(req.total_price ?? 0)
+    setUpiPaymentData({
+      amount: bookedAmount,
+      txId: req.id,
+      requestId: req.id,
+      payeeName: req.ride?.driver?.full_name || "Driver",
+      payeeUpi: req.ride?.driver?.upi_id || null,
+      isPayer: true,
+    })
+    setShowUPI(true)
+  }
+
+  // Phase B2: Passenger Action - Report Payment Sent
+  const handleReportPaid = async (utr?: string) => {
+    if (!upiPaymentData.requestId) return
+    await reportRidePaymentSent(upiPaymentData.requestId, utr)
+    toast.success("Payment reported sent! Driver will verify and confirm receipt.")
+    await fetchUserRides()
+  }
+
   // Review Submit
   const handleSubmitReview = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -804,6 +900,7 @@ export function RidePage() {
               description="No active carpools are scheduled right now. Offer empty seats in your car or bike to split fuel costs!"
               actionLabel={user ? "Offer a Ride" : undefined}
               onAction={user ? () => setIsPublishModalOpen(true) : undefined}
+              className={user ? "lg:pb-32" : ""}
             />
           ) : filteredRides.length === 0 ? (
             <EmptyState
@@ -965,6 +1062,7 @@ export function RidePage() {
                 description="Heading somewhere on or around campus? Publish your route and share empty car seats with fellow students."
                 actionLabel="Offer a Ride"
                 onAction={() => setIsPublishModalOpen(true)}
+                className="lg:pb-32"
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1030,83 +1128,126 @@ export function RidePage() {
               <div className="pt-2 space-y-3">
                 <h3 className="text-sm font-semibold text-foreground">Passenger Requests for Your Rides</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {incomingRequests.map((req) => (
-                    <Card key={req.id} className="border-border/80 p-3 flex flex-col justify-between">
-                      <div className="space-y-1 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-foreground">
-                            {req.passenger?.full_name} ({req.seats_requested} seat{req.seats_requested > 1 ? "s" : ""})
-                          </span>
-                          <StatusBadge status={req.status} showIcon />
-                        </div>
-                        <p className="text-muted-foreground text-[11px]">
-                          Route: {req.ride?.origin_name} → {req.ride?.destination_name}
-                        </p>
-                        {req.pickup_note && <p className="italic text-muted-foreground text-[11px]">"{req.pickup_note}"</p>}
-                        {req.status === "accepted" && (
-                          <ContactHandoffCard
-                            service="ride"
-                            requestId={req.id}
-                            fallbackName={req.passenger?.full_name}
-                          />
-                        )}
-                      </div>
+                  {incomingRequests.map((req) => {
+                    const bookedAmount = Number(req.total_price ?? 0)
+                    const evalState = evaluateRideBookingState({
+                      status: req.status,
+                      passengerConfirmedAt: req.passenger_confirmed_at,
+                      driverConfirmedAt: req.driver_confirmed_at,
+                      paymentStatus: req.payment_status,
+                      totalPrice: bookedAmount,
+                      userRole: "driver",
+                    })
 
-                      {req.status === "accepted" && (
-                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/60 mt-2">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setUpiPaymentData({
-                                amount: (req.ride?.price_per_seat || 0) * req.seats_requested,
-                                txId: req.id,
-                                payeeName: profile?.full_name || "Driver",
-                                payeeUpi: profile?.upi_id || null,
-                              })
-                              setShowUPI(true)
-                            }}
-                            className="text-xs h-7 gap-1 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
-                          >
-                            <QrCode className="size-3" />
-                            <span>Receive Payment (QR)</span>
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setViewProfileStudentId(req.passenger_id)}
-                            className="text-xs h-7 gap-1 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
-                          >
-                            <MessageSquare className="size-3" />
-                            <span>Contact Passenger (WhatsApp)</span>
-                          </Button>
+                    return (
+                      <Card key={req.id} className="border-border/80 p-3 flex flex-col justify-between">
+                        <div className="space-y-1 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-foreground">
+                              {req.passenger?.full_name} ({req.seats_requested} seat{req.seats_requested > 1 ? "s" : ""})
+                            </span>
+                            <StatusBadge status={evalState.isFullyCompleted ? "completed" : req.status} showIcon />
+                          </div>
+                          <p className="text-muted-foreground text-[11px]">
+                            Route: {req.ride?.origin_name} → {req.ride?.destination_name}
+                          </p>
+                          {req.pickup_note && <p className="italic text-muted-foreground text-[11px]">"{req.pickup_note}"</p>}
+                          {(req.status === "accepted" || evalState.isFullyCompleted) && (
+                            <ContactHandoffCard
+                              service="ride"
+                              requestId={req.id}
+                              fallbackName={req.passenger?.full_name}
+                            />
+                          )}
+                          {evalState.helperText && (
+                            <div className="text-[11px] text-muted-foreground font-medium pt-1">
+                              {evalState.helperText}
+                            </div>
+                          )}
                         </div>
-                      )}
-                      {req.status === "pending" && (
-                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/60 mt-2">
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            disabled={actionLoadingId === req.id}
-                            onClick={() => handleRejectRequest(req.id)}
-                            className="text-xs h-7 cursor-pointer gap-1.5"
-                          >
-                            {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
-                            <span>Decline</span>
-                          </Button>
-                          <Button
-                            size="sm"
-                            disabled={actionLoadingId === req.id}
-                            onClick={() => handleAcceptRequest(req.id)}
-                            className="text-xs h-7 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer gap-1.5"
-                          >
-                            {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
-                            <span>Accept</span>
-                          </Button>
-                        </div>
-                      )}
-                    </Card>
-                  ))}
+
+                        {req.status === "accepted" && !evalState.isFullyCompleted && (
+                          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/60 mt-2 flex-wrap">
+                            {evalState.canConfirmCompletion ? (
+                              <Button
+                                size="sm"
+                                disabled={actionLoadingId === req.id}
+                                onClick={() => handleConfirmCompletion(req.id, "driver")}
+                                className="text-xs h-7 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer gap-1.5"
+                              >
+                                {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
+                                <CheckCircle2 className="size-3" />
+                                <span>{req.passenger_confirmed_at ? "Confirm Drop-off & Complete" : "Confirm Drop-off"}</span>
+                              </Button>
+                            ) : (
+                              <span className="text-[11px] text-muted-foreground italic">
+                                Drop-off confirmed • Awaiting passenger
+                              </span>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setViewProfileStudentId(req.passenger_id)}
+                              className="text-xs h-7 gap-1 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
+                            >
+                              <MessageSquare className="size-3" />
+                              <span>Contact Passenger</span>
+                            </Button>
+                          </div>
+                        )}
+
+                        {evalState.isFullyCompleted && (
+                          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/60 mt-2 flex-wrap">
+                            {evalState.canConfirmPaymentReceipt && (
+                              <Button
+                                size="sm"
+                                disabled={actionLoadingId === req.id}
+                                onClick={() => handleConfirmPaymentReceived(req.id)}
+                                className="text-xs h-7 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer gap-1.5"
+                              >
+                                {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
+                                <CheckCircle2 className="size-3" />
+                                <span>Confirm Payment Received</span>
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setViewProfileStudentId(req.passenger_id)}
+                              className="text-xs h-7 gap-1 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
+                            >
+                              <MessageSquare className="size-3" />
+                              <span>Contact Passenger</span>
+                            </Button>
+                          </div>
+                        )}
+
+                        {req.status === "pending" && (
+                          <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/60 mt-2">
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              disabled={actionLoadingId === req.id}
+                              onClick={() => handleRejectRequest(req.id)}
+                              className="text-xs h-7 cursor-pointer gap-1.5"
+                            >
+                              {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
+                              <span>Decline</span>
+                            </Button>
+                            <Button
+                              size="sm"
+                              disabled={actionLoadingId === req.id}
+                              onClick={() => handleAcceptRequest(req.id)}
+                              className="text-xs h-7 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer gap-1.5"
+                            >
+                              {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
+                              <span>Accept</span>
+                            </Button>
+                          </div>
+                        )}
+                      </Card>
+                    )
+                  })}
                 </div>
               </div>
             )}
@@ -1131,6 +1272,16 @@ export function RidePage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {mySentRequests.map((req) => {
                   const rideDir = getRideDirection(req.ride?.origin_name, req.ride?.destination_name)
+                  const bookedAmount = Number(req.total_price ?? 0)
+                  const evalState = evaluateRideBookingState({
+                    status: req.status,
+                    passengerConfirmedAt: req.passenger_confirmed_at,
+                    driverConfirmedAt: req.driver_confirmed_at,
+                    paymentStatus: req.payment_status,
+                    totalPrice: bookedAmount,
+                    userRole: "passenger",
+                  })
+
                   return (
                     <Card key={req.id} className="border-border/80">
                       <CardHeader className="p-4 pb-2">
@@ -1157,18 +1308,23 @@ export function RidePage() {
                               {req.ride?.departure_time ? formatReadableDateTime(req.ride.departure_time) : ""}
                             </CardDescription>
                           </div>
-                          <StatusBadge status={req.status} showIcon />
+                          <StatusBadge status={evalState.isFullyCompleted ? "completed" : req.status} showIcon />
                         </div>
                       </CardHeader>
                     <CardContent className="p-4 pt-1 space-y-1 text-xs text-muted-foreground">
                       <p>Seats booked: <span className="font-semibold text-foreground">{req.seats_requested}</span></p>
-                      <p>Cost contribution: <span className="font-semibold text-foreground">₹{(req.ride?.price_per_seat || 0) * req.seats_requested}</span></p>
-                      {req.status === "accepted" && (
+                      <p>Cost contribution: <span className="font-semibold text-foreground">₹{bookedAmount}</span></p>
+                      {(req.status === "accepted" || evalState.isFullyCompleted) && (
                         <ContactHandoffCard
                           service="ride"
                           requestId={req.id}
                           fallbackName={req.ride?.driver?.full_name}
                         />
+                      )}
+                      {evalState.helperText && (
+                        <div className="text-[11px] text-muted-foreground font-medium pt-1">
+                          {evalState.helperText}
+                        </div>
                       )}
                     </CardContent>
                     <CardFooter className="p-4 pt-2 border-t border-border/60 flex items-center justify-end gap-2 flex-wrap">
@@ -1186,25 +1342,68 @@ export function RidePage() {
                           Cancel Request
                         </Button>
                       )}
-                      {req.status === "accepted" && (
+                      {req.status === "accepted" && !evalState.isFullyCompleted && (
                         <div className="flex items-center justify-end gap-2 flex-wrap">
+                          {evalState.canConfirmCompletion ? (
+                            <Button
+                              size="sm"
+                              disabled={actionLoadingId === req.id}
+                              onClick={() => handleConfirmCompletion(req.id, "passenger")}
+                              className="text-xs h-7 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer gap-1.5"
+                            >
+                              {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
+                              <CheckCircle2 className="size-3" />
+                              <span>{req.driver_confirmed_at ? "Confirm Completion & Finalize" : "Confirm Completion"}</span>
+                            </Button>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground italic">
+                              Completion confirmed • Awaiting driver
+                            </span>
+                          )}
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => {
-                              setUpiPaymentData({
-                                amount: (req.ride?.price_per_seat || 0) * req.seats_requested,
-                                txId: req.id,
-                                payeeName: req.ride?.driver?.full_name || "Driver",
-                                payeeUpi: req.ride?.driver?.upi_id || null,
-                              })
-                              setShowUPI(true)
-                            }}
+                            onClick={() => setViewProfileStudentId(req.ride?.driver_id || null)}
                             className="text-xs h-7 gap-1 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
                           >
-                            <QrCode className="size-3" />
-                            <span>Pay via UPI</span>
+                            <MessageSquare className="size-3" />
+                            <span>Contact Driver (WhatsApp)</span>
                           </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setDisputeModalState({
+                              isOpen: true,
+                              transactionId: req.id,
+                              respondentId: req.ride?.driver_id || "",
+                              title: `Carpool: ${req.ride?.origin_name} → ${req.ride?.destination_name}`,
+                            })}
+                            className="text-xs h-7 text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/10 gap-1.5 cursor-pointer"
+                          >
+                            <ShieldAlert className="size-3" />
+                            <span>File Dispute</span>
+                          </Button>
+                        </div>
+                      )}
+                      {evalState.isFullyCompleted && (
+                        <div className="flex items-center justify-end gap-2 flex-wrap">
+                          {evalState.canOpenUPI && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleOpenPassengerUPI(req)}
+                              className="text-xs h-7 gap-1 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
+                            >
+                              <QrCode className="size-3" />
+                              <span>Pay via UPI</span>
+                            </Button>
+                          )}
+                          {evalState.isAwaitingReceipt && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                              <CheckCircle2 className="size-3 text-emerald-600" />
+                              <span>Payment Reported • Awaiting Driver Receipt</span>
+                            </span>
+                          )}
                           <Button
                             size="sm"
                             variant="outline"
@@ -1889,14 +2088,20 @@ export function RidePage() {
       )}
 
       {/* UPI Payment Modal */}
-      <UPIPaymentModal
-        isOpen={showUPI}
-        onClose={() => setShowUPI(false)}
-        payeeUpi={upiPaymentData.payeeUpi || null}
-        payeeName={upiPaymentData.payeeName || "Student Peer"}
-        amount={upiPaymentData.amount}
-        txId={upiPaymentData.txId}
-      />
+      {showUPI && (
+        <UPIPaymentModal
+          key={upiPaymentData.txId || "ride-upi"}
+          isOpen={showUPI}
+          onClose={() => setShowUPI(false)}
+          payeeUpi={upiPaymentData.payeeUpi || null}
+          payeeName={upiPaymentData.payeeName || "Student Peer"}
+          amount={upiPaymentData.amount}
+          txId={upiPaymentData.txId}
+          service="ride"
+          isPayer={upiPaymentData.isPayer}
+          onReportPaid={handleReportPaid}
+        />
+      )}
 
       {/* Incomplete Profile Completion Modal (Zero Data Loss) */}
       <ProfileCompletionModal

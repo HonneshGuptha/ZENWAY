@@ -49,7 +49,6 @@ export function AdminModerationPage() {
 
   const fetchItems = React.useCallback(async () => {
     try {
-      setIsLoading(true)
       if (activeTab === "vehicle") {
         const { data, error } = await supabase
           .from("vehicles")
@@ -84,7 +83,16 @@ export function AdminModerationPage() {
   }, [activeTab])
 
   React.useEffect(() => {
-    fetchItems()
+    let ignore = false
+    const run = async () => {
+      if (!ignore) {
+        await fetchItems()
+      }
+    }
+    void run()
+    return () => {
+      ignore = true
+    }
   }, [fetchItems])
 
   const handleConfirmModeration = async () => {

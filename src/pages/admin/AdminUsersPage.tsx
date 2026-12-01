@@ -52,7 +52,6 @@ export function AdminUsersPage() {
 
   const fetchUsers = React.useCallback(async () => {
     try {
-      setIsLoading(true)
       const { data, error } = await (supabase.rpc as any)("get_admin_users")
       if (!error && data) {
         setUsers((data || []) as AdminUserRecord[])
@@ -82,7 +81,16 @@ export function AdminUsersPage() {
   }, [])
 
   React.useEffect(() => {
-    fetchUsers()
+    let ignore = false
+    const run = async () => {
+      if (!ignore) {
+        await fetchUsers()
+      }
+    }
+    void run()
+    return () => {
+      ignore = true
+    }
   }, [fetchUsers])
 
   const handleToggleSuspension = async () => {

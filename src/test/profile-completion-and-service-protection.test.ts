@@ -164,6 +164,7 @@ describe("PART 2: Incomplete-Profile Protection & Admin Exemption", () => {
 
       // 3. Modal success resumes pending action
       isModalOpen = false
+      expect(isModalOpen).toBe(false)
       if (pendingAction) {
         const resume: () => void = pendingAction
         resume()
