@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+import { act, useLayoutEffect } from "react"
+import { createRoot } from "react-dom/client"
+import { afterEach, expect, it, vi } from "vitest"
+import { NotificationProvider, useNotifications, type NotificationRecord } from "@/context/NotificationContext"
+
+const db = vi.hoisted(() => ({ from: vi.fn(), channel: vi.fn(), removeChannel: vi.fn() }))
+const auth = vi.hoisted(() => ({ user: null as { id: string } | null }))
+vi.mock("@/lib/supabase", () => ({ supabase: db }))
+vi.mock("@/context/AuthContext", () => ({ useAuth: () => auth }))
+vi.mock("sonner", () => ({ useSonner: () => ({ toasts: [] }) }))
+
+function notification(user_id: string, id: string): NotificationRecord {
+  return { id, user_id, type: "rent", title: id, message: id, data: {}, is_read: false, created_at: "" }
+}
+
+type History = { data: NotificationRecord[] | null; error: Error | null }
+function pendingHistory() {
+  let resolve!: (value: History) => void
+  const promise = new Promise<History>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  vi.resetAllMocks()
+})
+
+it.each(["success", "failure"])("isolates A → sign out → B with delayed B history (%s)", async outcome => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const root = createRoot(document.createElement("div"))
+  const delayedA = pendingHistory()
+  const delayedB = pendingHistory()
+  const limit = vi.fn()
+    .mockResolvedValueOnce({ data: [notification("A", "A-history")], error: null })
+    .mockReturnValueOnce(delayedA.promise)
+    .mockReturnValueOnce(delayedB.promise)
+  db.from.mockReturnValue({ select: () => ({ eq: () => ({ order: () => ({ limit }) }) }) })
+
+  type Listener = (payload: { new: NotificationRecord }) => void
+  const inserts = new Map<string, Listener>()
+  db.channel.mockImplementation(() => {
+    const channel = {
+      on: (_type: string, options: { event: string; filter: string }, callback: Listener) => {
+        if (options.event === "INSERT") inserts.set(options.filter, callback)
+        return channel
+      },
+      subscribe: () => channel,
+    }
+    return channel
+  })
+
+  let current!: ReturnType<typeof useNotifications>
+  const snapshots: { user?: string; ids: string[]; count: number; active?: string }[] = []
+  function Observer() {
+    const value = useNotifications()
+    useLayoutEffect(() => {
+      current = value
+      snapshots.push({
+        user: auth.user?.id, ids: value.notifications.map(n => n.id),
+        count: value.unreadCount, active: value.activeMascotNotification?.id,
+      })
+    })
+    return null
+  }
+  async function switchUser(id: string | null) {
+    auth.user = id ? { id } : null
+    await act(async () => root.render(<NotificationProvider><Observer /></NotificationProvider>))
+  }
+  function expectEmpty() {
+    expect(current.notifications).toEqual([])
+    expect(current.unreadCount).toBe(0)
+    expect(current.activeMascotNotification).toBeNull()
+  }
+
+  try {
+    await switchUser("A")
+    expect(current.unreadCount).toBe(1)
+    expect(current.notifications[0].id).toBe("A-history")
+    const accountA = current
+    const lateFetch = accountA.fetchNotifications()
+    act(() => {
+      accountA.queueMascotNotification(notification("A", "A-active"))
+      accountA.queueMascotNotification(notification("A", "A-queued"))
+    })
+    expect(current.activeMascotNotification?.id).toBe("A-active")
+    const lateInsert = inserts.get("user_id=eq.A")!
+
+    await switchUser(null)
+    expectEmpty()
+    await switchUser("B")
+    expectEmpty()
+    await act(async () => {
+      delayedA.resolve({ data: [notification("A", "A-late")], error: null })
+      await lateFetch
+      lateInsert({ new: notification("A", "A-realtime") })
+      accountA.showMascotNotification({ title: "A-local", message: "late action" })
+    })
+    expectEmpty()
+
+    const error = outcome === "failure" ? new Error("B history unavailable") : null
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    await act(async () => delayedB.resolve({ data: error ? null : [notification("B", "B-history")], error }))
+    if (error) {
+      expect(log).toHaveBeenCalledWith("[Notifications] Fetch error:", error)
+      expectEmpty()
+    } else {
+      expect(current.notifications.map(n => n.id)).toEqual(["B-history"])
+      expect(current.unreadCount).toBe(1)
+    }
+
+    const insertB = inserts.get("user_id=eq.B")!
+    act(() => {
+      insertB({ new: notification("B", "B-first") })
+      insertB({ new: notification("B", "B-next") })
+    })
+    expect(current.activeMascotNotification?.id).toBe("B-first")
+    act(() => current.dismissActiveNotification())
+    expect(current.activeMascotNotification?.id).toBe("B-next")
+    act(() => current.dismissActiveNotification())
+    expect(current.activeMascotNotification).toBeNull()
+    for (const snapshot of snapshots.filter(s => s.user !== "A")) {
+      expect(snapshot.ids.every(id => id.startsWith("B-"))).toBe(true)
+      expect(snapshot.count).toBeLessThanOrEqual(snapshot.ids.length)
+      expect(snapshot.active === undefined || snapshot.active.startsWith("B-")).toBe(true)
+    }
+  } finally {
+    act(() => root.unmount())
+  }
+})
