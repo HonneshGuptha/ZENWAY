@@ -62,8 +62,6 @@ export function AdminDisputesPage() {
 
   const fetchDisputes = React.useCallback(async () => {
     try {
-      setIsLoading(true)
-
       // 1. Attempt RPC get_admin_disputes
       const { data, error } = await (supabase.rpc as any)("get_admin_disputes")
       if (!error && data) {
@@ -136,7 +134,16 @@ export function AdminDisputesPage() {
   }, [])
 
   React.useEffect(() => {
-    fetchDisputes()
+    let ignore = false
+    const run = async () => {
+      if (!ignore) {
+        await fetchDisputes()
+      }
+    }
+    void run()
+    return () => {
+      ignore = true
+    }
   }, [fetchDisputes])
 
   const handleConfirmResolve = async () => {

@@ -20,6 +20,30 @@ export default defineConfig([
     },
     rules: {
       '@typescript-eslint/no-explicit-any': 'warn',
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
+        },
+      ],
+      'react-refresh/only-export-components': [
+        'error',
+        {
+          allowConstantExport: true,
+          allowExportNames: [
+            'badgeVariants',
+            'buttonVariants',
+            'navigationMenuTriggerStyle',
+            'tabsListVariants',
+            'useAuth',
+            'useNotifications',
+            'useRouter',
+            'deduplicateNotifications',
+          ],
+        },
+      ],
     },
   },
 ])

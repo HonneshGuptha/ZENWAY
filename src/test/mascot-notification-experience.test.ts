@@ -94,6 +94,11 @@ describe("PART 3: Mascot-Driven Notification Experience", () => {
       let cardOffset = 0
       let mascotOffset = 0
 
+      expect(state).toBe("entering")
+      expect(pose).toBe("hover")
+      expect(cardOffset).toBe(0)
+      expect(mascotOffset).toBe(0)
+
       // Step 1: Mascot drops down from top
       state = "hovering"
       pose = "hover"

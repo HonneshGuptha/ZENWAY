@@ -58,7 +58,6 @@ export function AdminReportsPage() {
 
   const fetchLogs = React.useCallback(async () => {
     try {
-      setIsLoading(true)
       const { data, error } = await supabase
         .from("audit_logs")
         .select(`
@@ -79,7 +78,16 @@ export function AdminReportsPage() {
   }, [])
 
   React.useEffect(() => {
-    fetchLogs()
+    let ignore = false
+    const run = async () => {
+      if (!ignore) {
+        await fetchLogs()
+      }
+    }
+    void run()
+    return () => {
+      ignore = true
+    }
   }, [fetchLogs])
 
   const filteredLogs = logs.filter((log) => {

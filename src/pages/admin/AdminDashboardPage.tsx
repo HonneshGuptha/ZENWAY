@@ -323,8 +323,6 @@ export function AdminDashboardPage() {
 
   const fetchStats = React.useCallback(async () => {
     try {
-      setIsLoading(true)
-
       // Direct resilient data queries
       const [
         profsRes,
@@ -379,7 +377,16 @@ export function AdminDashboardPage() {
   }, [fetchPendingVerifications, fetchLiveExchanges, fetchLocalities])
 
   React.useEffect(() => {
-    fetchStats()
+    let ignore = false
+    const run = async () => {
+      if (!ignore) {
+        await fetchStats()
+      }
+    }
+    void run()
+    return () => {
+      ignore = true
+    }
   }, [fetchStats])
 
   // Handle Document Preview

@@ -8,6 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "test": "vitest run",
+    "validate:migrations": "node validate_migrations.mjs",
+    "verify": "npm run lint && npm test && node validate_migrations.mjs && tsc -b && npm run build",
     "preview": "vite preview"
   },
   "dependencies": {

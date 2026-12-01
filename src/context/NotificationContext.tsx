@@ -152,7 +152,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const [unreadCount, setUnreadCount] = React.useState(0)
 
   // Mascot-driven notification queue
-  const [queue, setQueue] = React.useState<MascotNotificationItem[]>([])
+  const [, setQueue] = React.useState<MascotNotificationItem[]>([])
   const [activeNotification, setActiveNotification] = React.useState<MascotNotificationItem | null>(null)
   const [isHoverPaused, setIsHoverPaused] = React.useState(false)
   const [isKicking, setIsKicking] = React.useState(false)
@@ -161,17 +161,6 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   const initialLoadedRef = React.useRef(false)
   const knownNotificationIds = React.useRef<Set<string>>(new Set())
   const recentMessagesRef = React.useRef<Map<string, number>>(new Map())
-
-  // Process queue sequentially: only one active at a time
-  React.useEffect(() => {
-    if (!activeNotification && queue.length > 0) {
-      const [nextNotif, ...remaining] = queue
-      setActiveNotification(nextNotif)
-      setQueue(remaining)
-      setIsKicking(false)
-      setIsHoverPaused(false)
-    }
-  }, [activeNotification, queue])
 
   const fetchNotifications = React.useCallback(async () => {
     if (!user) return
@@ -202,18 +191,19 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
   // Single authoritatively subscribed Realtime Channel
   React.useEffect(() => {
     if (!user) {
-      setNotifications([])
-      setUnreadCount(0)
-      setQueue([])
-      setActiveNotification(null)
       initialLoadedRef.current = false
       knownNotificationIds.current.clear()
       recentMessagesRef.current.clear()
       return
     }
 
-    // Initial fetch of past history
-    fetchNotifications()
+    let ignore = false
+    const run = async () => {
+      if (!ignore) {
+        await fetchNotifications()
+      }
+    }
+    void run()
 
     const channelName = `user-notifs-${user.id}-${Math.random().toString(36).slice(2, 7)}`
     const channel = supabase
@@ -273,6 +263,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     const interval = setInterval(fetchNotifications, 60000)
 
     return () => {
+      ignore = true
       clearInterval(interval)
       supabase.removeChannel(channel)
     }
@@ -335,7 +326,15 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     recentMessagesRef.current.set(dedupeKey, now)
     knownNotificationIds.current.add(notif.id)
 
-    setQueue((q) => [...q, notif])
+    setActiveNotification((currentActive) => {
+      if (!currentActive) {
+        setIsKicking(false)
+        setIsHoverPaused(false)
+        return notif
+      }
+      setQueue((q) => [...q, notif])
+      return currentActive
+    })
   }, [])
 
   // Clean explicit helper for local action confirmations
@@ -377,19 +376,27 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     if (activeNotification) {
       markAsRead(activeNotification.id).catch(() => {})
     }
-    setActiveNotification(null)
+    setQueue((prevQueue) => {
+      if (prevQueue.length > 0) {
+        const [nextNotif, ...remaining] = prevQueue
+        setActiveNotification(nextNotif)
+        return remaining
+      }
+      setActiveNotification(null)
+      return []
+    })
     setIsKicking(false)
     setIsHoverPaused(false)
   }, [activeNotification, markAsRead])
 
   const value = React.useMemo(
     () => ({
-      notifications,
-      unreadCount,
+      notifications: user ? notifications : [],
+      unreadCount: user ? unreadCount : 0,
       fetchNotifications,
       markAsRead,
       markAllAsRead,
-      activeMascotNotification: activeNotification,
+      activeMascotNotification: user ? activeNotification : null,
       queueMascotNotification,
       showMascotNotification,
       dismissActiveNotification,

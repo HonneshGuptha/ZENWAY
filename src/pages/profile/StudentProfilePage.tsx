@@ -67,30 +67,26 @@ export function StudentProfilePage() {
   const [saveSuccess, setSaveSuccess] = React.useState(false)
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
 
-  React.useEffect(() => {
-    if (profile) {
-      setFullName(profile.full_name ?? "")
-      const rawDigits = (profile.phone_number || (profile as any).phone || "").replace(/\D/g, "")
-      const tenDigits =
-        rawDigits.length === 12 && rawDigits.startsWith("91")
-          ? rawDigits.slice(2)
-          : rawDigits.length === 11 && rawDigits.startsWith("0")
-            ? rawDigits.slice(1)
-            : rawDigits
-      setPhoneNumber(tenDigits)
-      setUniversityName(profile.university_name ?? DEFAULT_UNIVERSITY)
-      setBio(profile.bio ?? "")
-      setUpiId(profile.upi_id ?? "")
-    }
-  }, [
-    profile?.id,
-    profile?.full_name,
-    profile?.phone_number,
-    (profile as any)?.phone,
-    profile?.university_name,
-    profile?.bio,
-    profile?.upi_id,
-  ])
+  // Sync profile details during render when profile loads/updates
+  const currentProfileKey = profile
+    ? `${profile.id}:${profile.full_name}:${profile.phone_number}:${profile.university_name}:${profile.bio}:${profile.upi_id}`
+    : null
+  const [syncedKey, setSyncedKey] = React.useState<string | null>(null)
+  if (profile && currentProfileKey !== syncedKey) {
+    setSyncedKey(currentProfileKey)
+    setFullName(profile.full_name ?? "")
+    const rawDigits = (profile.phone_number || (profile as any).phone || "").replace(/\D/g, "")
+    const tenDigits =
+      rawDigits.length === 12 && rawDigits.startsWith("91")
+        ? rawDigits.slice(2)
+        : rawDigits.length === 11 && rawDigits.startsWith("0")
+          ? rawDigits.slice(1)
+          : rawDigits
+    setPhoneNumber(tenDigits)
+    setUniversityName(profile.university_name ?? DEFAULT_UNIVERSITY)
+    setBio(profile.bio ?? "")
+    setUpiId(profile.upi_id ?? "")
+  }
 
   const handleSaveUpi = async (e?: React.FormEvent) => {
     if (e) e.preventDefault()
@@ -388,7 +384,7 @@ export function StudentProfilePage() {
           <CardHeader>
             <div className="flex items-center gap-3">
               <div className="size-10 rounded-full bg-primary/10 flex items-center justify-center font-bold text-primary text-sm select-none">
-                {((profile?.full_name || "ST").trim().substring(0, 2) || "ST").toUpperCase()}
+                {getStudentInitials(profile?.full_name || fullName, user?.email)}
               </div>
               <div>
                 <CardTitle className="font-heading text-lg font-semibold text-foreground">

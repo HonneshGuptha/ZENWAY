@@ -54,3 +54,22 @@ export function calculateBarWidth(suggestionCount: number, maxCount: number): nu
   return Math.max(12, Math.round((Math.max(0, suggestionCount) / maxCount) * 100))
 }
 
+export interface CampusLocation {
+  name: string
+  lat: number
+  lng: number
+  category?: "academic" | "hostel" | "transit" | "gate" | "general"
+}
+
+export const CAMPUS_LANDMARKS: CampusLocation[] = [
+  { name: "MSRUAS Main Gate (New BEL Road)", lat: 13.0298, lng: 77.5658, category: "gate" },
+  { name: "Faculty of Engineering & Tech (FET)", lat: 13.0315, lng: 77.5640, category: "academic" },
+  { name: "MSRUAS Central Library", lat: 13.0308, lng: 77.5645, category: "academic" },
+  { name: "Student Hostels (West Gate)", lat: 13.0322, lng: 77.5630, category: "hostel" },
+  { name: "Campus Sports Complex & Gym", lat: 13.0328, lng: 77.5652, category: "academic" },
+  { name: "Mathikere Bus Stand & Junction", lat: 13.0335, lng: 77.5585, category: "transit" },
+  { name: "Yeshwanthpur Metro Station", lat: 13.0235, lng: 77.5503, category: "transit" },
+  { name: "MSRIT Campus Connect Gate", lat: 13.0301, lng: 77.5635, category: "gate" },
+  { name: "Peenya Campus Block", lat: 13.0280, lng: 77.5180, category: "academic" },
+  { name: "Hebbal Flyover Junction", lat: 13.0358, lng: 77.5970, category: "transit" },
+]
