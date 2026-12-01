@@ -35,6 +35,7 @@ import {
   ShieldAlert,
   QrCode,
   AlertCircle,
+  CheckCircle2,
   X,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -57,6 +58,12 @@ import {
   type EligibilityResult,
 } from "@/utils/renterEligibility"
 import { createRentalBookingWithEligibility } from "@/services/rentalBookingService"
+import {
+  confirmRentalCompletion,
+  confirmRentalPaymentReceived,
+  evaluateRentalBookingState,
+  reportRentalPaymentSent,
+} from "@/services/rentalCompletionService"
 
 type VehicleType = "bicycle" | "e_scooter" | "car" | "motorcycle"
 
@@ -97,6 +104,9 @@ interface RentalRequestItem {
   deposit_amount: number
   status: "pending" | "accepted" | "rejected" | "active" | "completed" | "cancelled"
   payment_status?: "pending" | "reported_paid" | "settled" | "disputed" | null
+  payment_arrangement?: string | null
+  renter_confirmed_at?: string | null
+  owner_confirmed_at?: string | null
   created_at: string
   vehicle?: {
     title: string
@@ -117,7 +127,7 @@ interface RentalRequestItem {
 }
 
 export function RentPage() {
-  const { user, profile, isVerified } = useAuth()
+  const { user, isVerified } = useAuth()
   const { navigate } = useRouter()
 
   const [activeTab, setActiveTab] = React.useState<"browse" | "manage">("browse")
@@ -196,6 +206,7 @@ export function RentPage() {
   const [upiPaymentData, setUpiPaymentData] = React.useState<{
     amount: number
     txId: string
+    requestId?: string
     payeeName?: string
     payeeUpi?: string | null
     isPayer?: boolean
@@ -275,7 +286,8 @@ export function RentPage() {
         supabase
           .from("rental_requests")
           .select(`
-            id, vehicle_id, renter_id, owner_id, start_time, end_time, total_price, deposit_amount, status, created_at,
+            id, vehicle_id, renter_id, owner_id, start_time, end_time, total_price, deposit_amount,
+            status, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at,
             vehicle:vehicles(title, type, hourly_rate, pickup_location, owner_id, owner:public_profiles!vehicles_owner_id_fkey(full_name, upi_id)),
             renter:public_profiles!rental_requests_renter_id_fkey(full_name, university_name, upi_id)
           `)
@@ -290,7 +302,8 @@ export function RentPage() {
         const { data: incomingData } = await supabase
           .from("rental_requests")
           .select(`
-            id, vehicle_id, renter_id, owner_id, start_time, end_time, total_price, deposit_amount, status, created_at,
+            id, vehicle_id, renter_id, owner_id, start_time, end_time, total_price, deposit_amount,
+            status, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at,
             vehicle:vehicles(title, type, hourly_rate, pickup_location, owner_id, owner:public_profiles!vehicles_owner_id_fkey(full_name, upi_id)),
             renter:public_profiles!rental_requests_renter_id_fkey(full_name, university_name, upi_id)
           `)
@@ -578,28 +591,66 @@ export function RentPage() {
     }
   }
 
-  // Mark Completed
-  const handleCompleteRental = async (requestId: string) => {
+  // Phase B3: Mutual Completion Confirmation (Renter or Owner)
+  const handleConfirmCompletion = async (requestId: string, role: "renter" | "owner") => {
     if (actionLoadingIdRef.current) return
     try {
       actionLoadingIdRef.current = requestId
       setActionLoadingId(requestId)
-      const { error } = await supabase
-        .from("rental_requests")
-        .update({ status: "completed" })
-        .eq("id", requestId)
-      if (error) throw error
-      toast.success("Rental marked as completed!")
-      setIncomingRequests((prev) =>
-        prev.map((req) => (req.id === requestId ? { ...req, status: "completed" } : req))
-      )
-      setMySentRequests((prev) =>
-        prev.map((req) => (req.id === requestId ? { ...req, status: "completed" } : req))
-      )
+      const res = await confirmRentalCompletion(requestId)
+      if (res.fully_completed) {
+        toast.success("Rental completed! Both owner and renter have confirmed completion.")
+      } else {
+        toast.success(
+          role === "owner"
+            ? "Return confirmed! Awaiting renter confirmation to finalize rental."
+            : "Completion confirmed! Awaiting owner confirmation to finalize rental."
+        )
+      }
+      await Promise.all([fetchUserRentals(), fetchVehicles()])
+    } catch (err: any) {
+      console.error("[RentPage] Confirm completion error:", err)
+      toast.error(err.message || "Failed to confirm rental completion.")
+    } finally {
+      actionLoadingIdRef.current = null
+      setActionLoadingId(null)
+    }
+  }
+
+  // Phase B3: Renter Action - Open UPI Modal after completion
+  const handleOpenRenterUPI = (req: RentalRequestItem) => {
+    const bookedAmount = Number(req.total_price ?? 0)
+    setUpiPaymentData({
+      amount: bookedAmount,
+      txId: req.id,
+      requestId: req.id,
+      payeeName: req.vehicle?.owner?.full_name || "Vehicle Owner",
+      payeeUpi: req.vehicle?.owner?.upi_id || null,
+      isPayer: true,
+    })
+    setShowUPI(true)
+  }
+
+  // Phase B3: Renter Action - Report Payment Sent
+  const handleReportPaid = async (utr?: string) => {
+    if (!upiPaymentData.requestId) return
+    await reportRentalPaymentSent(upiPaymentData.requestId, utr)
+    toast.success("Payment reported sent! Owner will verify and confirm receipt.")
+    await fetchUserRentals()
+  }
+
+  // Phase B3: Owner Action - Confirm Payment Received
+  const handleConfirmPaymentReceived = async (requestId: string) => {
+    if (actionLoadingIdRef.current) return
+    try {
+      actionLoadingIdRef.current = requestId
+      setActionLoadingId(requestId)
+      await confirmRentalPaymentReceived(requestId)
+      toast.success("Payment confirmed as received! Rental finalized.")
       await fetchUserRentals()
     } catch (err: any) {
-      console.error("[RentPage] Complete error:", err)
-      toast.error(err.message || "Failed to complete rental.")
+      console.error("[RentPage] Confirm payment received error:", err)
+      toast.error(err.message || "Failed to confirm payment receipt.")
     } finally {
       actionLoadingIdRef.current = null
       setActionLoadingId(null)
@@ -970,7 +1021,18 @@ export function RentPage() {
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {incomingRequests.map((req) => (
+                {incomingRequests.map((req) => {
+                  const bookedAmount = Number(req.total_price ?? 0)
+                  const evalState = evaluateRentalBookingState({
+                    status: req.status,
+                    renterConfirmedAt: req.renter_confirmed_at,
+                    ownerConfirmedAt: req.owner_confirmed_at,
+                    paymentStatus: req.payment_status,
+                    totalPrice: bookedAmount,
+                    userRole: "owner",
+                  })
+
+                  return (
                   <Card key={req.id} className="border-border/80">
                     <CardHeader className="p-4 pb-2">
                       <div className="flex items-start justify-between">
@@ -980,7 +1042,7 @@ export function RentPage() {
                             Renter: {req.renter?.full_name || "Student"} ({req.renter?.university_name || "Campus"})
                           </CardDescription>
                         </div>
-                        <StatusBadge status={req.status} showIcon />
+                        <StatusBadge status={evalState.isFullyCompleted ? "completed" : req.status} showIcon />
                       </div>
                     </CardHeader>
                     <CardContent className="p-4 pt-1 space-y-1.5 text-xs text-muted-foreground">
@@ -988,13 +1050,18 @@ export function RentPage() {
                         <Clock className="size-3" />
                         <span>{formatReadableDateTime(req.start_time)} → {formatReadableDateTime(req.end_time)}</span>
                       </div>
-                      <p className="font-semibold text-foreground">Total: ₹{req.total_price}</p>
-                      {(req.status === "accepted" || req.status === "active") && (
+                      <p className="font-semibold text-foreground">Total: ₹{bookedAmount}</p>
+                      {(req.status === "accepted" || req.status === "active" || evalState.isFullyCompleted) && (
                         <ContactHandoffCard
                           service="rental"
                           requestId={req.id}
                           fallbackName={req.renter?.full_name}
                         />
+                      )}
+                      {evalState.helperText && (
+                        <div className="text-[11px] text-muted-foreground font-medium pt-1">
+                          {evalState.helperText}
+                        </div>
                       )}
                     </CardContent>
                     <CardFooter className="p-4 pt-2 border-t border-border/60 flex items-center justify-end gap-2 flex-wrap">
@@ -1021,25 +1088,24 @@ export function RentPage() {
                           </Button>
                         </>
                       )}
-                      {req.status === "accepted" && (
+                      {(req.status === "accepted" || req.status === "active") && !evalState.isFullyCompleted && (
                         <div className="flex items-center gap-2 flex-wrap">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setUpiPaymentData({
-                                amount: req.total_price || 0,
-                                txId: req.id,
-                                payeeName: profile?.full_name || "Vehicle Owner",
-                                payeeUpi: profile?.upi_id || null,
-                              })
-                              setShowUPI(true)
-                            }}
-                            className="text-xs h-8 gap-1.5 cursor-pointer text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10"
-                          >
-                            <QrCode className="size-3.5" />
-                            <span>Receive Payment (QR)</span>
-                          </Button>
+                          {evalState.canConfirmCompletion ? (
+                            <Button
+                              size="sm"
+                              disabled={actionLoadingId === req.id}
+                              onClick={() => handleConfirmCompletion(req.id, "owner")}
+                              className="text-xs h-8 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer gap-1.5"
+                            >
+                              {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
+                              <CheckCircle2 className="size-3.5" />
+                              <span>{req.renter_confirmed_at ? "Confirm Return & Complete" : "Confirm Completion"}</span>
+                            </Button>
+                          ) : (
+                            <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                              Completion Confirmed • Awaiting Renter
+                            </Badge>
+                          )}
                           <Button
                             size="sm"
                             variant="outline"
@@ -1049,20 +1115,37 @@ export function RentPage() {
                             <MessageSquare className="size-3.5" />
                             <span>Contact Renter</span>
                           </Button>
+                        </div>
+                      )}
+                      {evalState.isFullyCompleted && (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {evalState.canConfirmPaymentReceipt && (
+                            <Button
+                              size="sm"
+                              disabled={actionLoadingId === req.id}
+                              onClick={() => handleConfirmPaymentReceived(req.id)}
+                              className="text-xs h-8 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer gap-1.5"
+                            >
+                              {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
+                              <CheckCircle2 className="size-3.5" />
+                              <span>Confirm Payment Received</span>
+                            </Button>
+                          )}
                           <Button
                             size="sm"
-                            disabled={actionLoadingId === req.id}
-                            onClick={() => handleCompleteRental(req.id)}
-                            className="text-xs h-8 cursor-pointer gap-1.5"
+                            variant="outline"
+                            onClick={() => setViewProfileStudentId(req.renter_id)}
+                            className="text-xs h-8 gap-1.5 cursor-pointer text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10"
                           >
-                            {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
-                            <span>Mark Completed</span>
+                            <MessageSquare className="size-3.5" />
+                            <span>Contact Renter</span>
                           </Button>
                         </div>
                       )}
                     </CardFooter>
                   </Card>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
@@ -1084,7 +1167,18 @@ export function RentPage() {
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {mySentRequests.map((req) => (
+                {mySentRequests.map((req) => {
+                  const bookedAmount = Number(req.total_price ?? 0)
+                  const evalState = evaluateRentalBookingState({
+                    status: req.status,
+                    renterConfirmedAt: req.renter_confirmed_at,
+                    ownerConfirmedAt: req.owner_confirmed_at,
+                    paymentStatus: req.payment_status,
+                    totalPrice: bookedAmount,
+                    userRole: "renter",
+                  })
+
+                  return (
                   <Card key={req.id} className="border-border/80">
                     <CardHeader className="p-4 pb-2">
                       <div className="flex items-start justify-between">
@@ -1095,7 +1189,7 @@ export function RentPage() {
                             <span>{req.vehicle?.pickup_location}</span>
                           </CardDescription>
                         </div>
-                        <StatusBadge status={req.status} showIcon />
+                        <StatusBadge status={evalState.isFullyCompleted ? "completed" : req.status} showIcon />
                       </div>
                     </CardHeader>
                     <CardContent className="p-4 pt-1 space-y-1.5 text-xs text-muted-foreground">
@@ -1103,13 +1197,18 @@ export function RentPage() {
                         <Clock className="size-3" />
                         <span>{formatReadableDateTime(req.start_time)} → {formatReadableDateTime(req.end_time)}</span>
                       </div>
-                      <p className="font-semibold text-foreground">Estimated Amount: ₹{req.total_price}</p>
-                      {(req.status === "accepted" || req.status === "active") && (
+                      <p className="font-semibold text-foreground">Estimated Amount: ₹{bookedAmount}</p>
+                      {(req.status === "accepted" || req.status === "active" || evalState.isFullyCompleted) && (
                         <ContactHandoffCard
                           service="rental"
                           requestId={req.id}
                           fallbackName={req.vehicle?.owner?.full_name}
                         />
+                      )}
+                      {evalState.helperText && (
+                        <div className="text-[11px] text-muted-foreground font-medium pt-1">
+                          {evalState.helperText}
+                        </div>
                       )}
                     </CardContent>
                     <CardFooter className="p-4 pt-2 border-t border-border/60 flex items-center justify-end gap-2 flex-wrap">
@@ -1123,25 +1222,24 @@ export function RentPage() {
                           Cancel Request
                         </Button>
                       )}
-                      {req.status === "accepted" && (
+                      {(req.status === "accepted" || req.status === "active") && !evalState.isFullyCompleted && (
                         <div className="flex items-center gap-2 flex-wrap">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setUpiPaymentData({
-                                amount: req.total_price || 0,
-                                txId: req.id,
-                                payeeName: req.vehicle?.owner?.full_name || "Vehicle Owner",
-                                payeeUpi: req.vehicle?.owner?.upi_id || null,
-                              })
-                              setShowUPI(true)
-                            }}
-                            className="text-xs h-8 gap-1.5 cursor-pointer text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10"
-                          >
-                            <QrCode className="size-3.5" />
-                            <span>Pay via UPI</span>
-                          </Button>
+                          {evalState.canConfirmCompletion ? (
+                            <Button
+                              size="sm"
+                              disabled={actionLoadingId === req.id}
+                              onClick={() => handleConfirmCompletion(req.id, "renter")}
+                              className="text-xs h-8 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer gap-1.5"
+                            >
+                              {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
+                              <CheckCircle2 className="size-3.5" />
+                              <span>{req.owner_confirmed_at ? "Confirm Completion & Finalize" : "Confirm Completion"}</span>
+                            </Button>
+                          ) : (
+                            <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                              Completion Confirmed • Awaiting Owner
+                            </Badge>
+                          )}
                           <Button
                             size="sm"
                             variant="outline"
@@ -1167,20 +1265,49 @@ export function RentPage() {
                           </Button>
                         </div>
                       )}
-                      {req.status === "completed" && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setReviewBooking(req)}
-                          className="text-xs h-8 gap-1.5 cursor-pointer"
-                        >
-                          <Star className="size-3.5 text-amber-500 fill-amber-500" />
-                          <span>Leave Review</span>
-                        </Button>
+                      {evalState.isFullyCompleted && (
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {evalState.canOpenUPI && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleOpenRenterUPI(req)}
+                              className="text-xs h-8 gap-1.5 cursor-pointer text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10"
+                            >
+                              <QrCode className="size-3.5" />
+                              <span>Pay via UPI</span>
+                            </Button>
+                          )}
+                          {evalState.isAwaitingReceipt && (
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                              <CheckCircle2 className="size-3 text-emerald-600" />
+                              <span>Payment Reported • Awaiting Owner Receipt</span>
+                            </span>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setViewProfileStudentId(req.owner_id)}
+                            className="text-xs h-8 gap-1.5 cursor-pointer text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10"
+                          >
+                            <MessageSquare className="size-3.5" />
+                            <span>Contact Owner (WhatsApp)</span>
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setReviewBooking(req)}
+                            className="text-xs h-8 gap-1.5 cursor-pointer"
+                          >
+                            <Star className="size-3.5 text-amber-500 fill-amber-500" />
+                            <span>Leave Review</span>
+                          </Button>
+                        </div>
                       )}
                     </CardFooter>
                   </Card>
-                ))}
+                  )
+                })}
               </div>
             )}
           </div>
@@ -1684,14 +1811,20 @@ export function RentPage() {
       )}
 
       {/* UPI Payment Modal */}
-      <UPIPaymentModal
-        isOpen={showUPI}
-        onClose={() => setShowUPI(false)}
-        payeeUpi={upiPaymentData.payeeUpi || null}
-        payeeName={upiPaymentData.payeeName || "Student Peer"}
-        amount={upiPaymentData.amount}
-        txId={upiPaymentData.txId}
-      />
+      {showUPI && (
+        <UPIPaymentModal
+          key={upiPaymentData.txId || "rent-upi"}
+          isOpen={showUPI}
+          onClose={() => setShowUPI(false)}
+          payeeUpi={upiPaymentData.payeeUpi || null}
+          payeeName={upiPaymentData.payeeName || "Student Peer"}
+          amount={upiPaymentData.amount}
+          txId={upiPaymentData.txId}
+          service="rent"
+          isPayer={upiPaymentData.isPayer}
+          onReportPaid={handleReportPaid}
+        />
+      )}
 
       {/* Incomplete Profile Completion Modal (Zero Data Loss) */}
       <ProfileCompletionModal
