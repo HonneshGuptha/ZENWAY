@@ -1,19 +1,17 @@
 # ZENWAY — Phase S1 Browser QA & CSP Verification Report
 
 - **Target Tested:** Integrated B2/B3 + S1 build (`feat/b2-b3-s1-integration-rc`) served with `vercel.json` security headers on `http://127.0.0.1:4173` against `uzazqbxexdawcumrwfbm` (`ZENWAY Staging`).
-- **Browser Automation:** Antigravity `browser` subagent (`CHROME` / Chromium headless), host-verified origin `http://127.0.0.1:4173`, `blocked_origins: none`.
+- **Browser Automation:** Antigravity `browser` subagent (Chromium headless), host-verified origin `http://127.0.0.1:4173`, `blocked_origins: none`.
 
-## 1. CSP & Security Header Verification
-- **Strict `script-src 'self'`:** `/theme-init.js` loaded with HTTP `200` on initial load and reloads; toggling Light/Dark theme persisted across reload with **0 CSP violations** and **0 JS console errors**.
-- **Supabase Integration under CSP:** `OPTIONS` + `GET` requests to `https://uzazqbxexdawcumrwfbm.supabase.co/rest/v1/` (`vehicles`, `vehicle_images`, `rides`, `campus_localities`, `carry_requests`) succeeded with HTTP `200` and zero CSP blocks.
-- **Fonts & Local Assets:** Geist `.woff2` fonts, `index-*.css`, and local `/assets/img/*.jpg` loaded with HTTP `200`.
+## 1. Test Case Matrix
 
-## 2. Route & Responsive Coverage
-| Area | Viewport(s) | Result | Notes |
-| :--- | :--- | :--- | :--- |
-| Home Landing (`/`) | `1280x800`, `390x844` | **PASS** | Intro animation, hero, 3-service cards, workflow, safety, footer, and mobile bottom dock rendered with zero horizontal overflow (`body` `375.2px`). |
-| Theme Toggle | `1280x800` | **PASS** | Switched `light` -> `dark`, persisted across reload via `/theme-init.js`. |
-| Sign In (`/login`) | `1280x800`, `390x844` | **PASS** | Form and `Campus Administrator Portal` link rendered cleanly (`body` `390.4px`). |
-| Register (`/register`) | `1280x800`, `390x844` | **PASS** | Single-column mobile stacking (`body` `375.2px`), zero clipping. |
-| Exchange Routes (`/rent`, `/ride`, `/carry`) | `1280x800` | **PASS (Auth-Gated)** | Fired Supabase REST queries (`200`), then redirected unauthenticated session to `/login?redirect=...`. |
-| Authenticated Multi-Session & Map Tile Runtime | — | **UNVERIFIED IN BROWSER** | Auth-gated exchange maps (`tile.openstreetmap.org` / `router.project-osrm.org`), authenticated RENT/RIDE/CARRY flows, and dual-session admin UI were not interactively driven in browser here (covered by SQL/RPC staging checks & B2/B3 prior browser QA). |
+| ID | Feature / Scenario | Role | Expected Behavior | Actual Observed Behavior | Result |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **BQA-01** | Landing page (`/`) & Geist fonts | `anon` | Renders hero, 3-service cards, workflow, safety, footer; HTTP 200 | All sections & `.woff2` fonts loaded HTTP 200; 0 console/CSP errors | **PASS** |
+| **BQA-02** | Strict CSP `script-src 'self'` & `/theme-init.js` | `anon` | Theme toggle persists across reload without `'unsafe-inline'` | `/theme-init.js` loaded HTTP 200; Dark theme persisted across reload; 0 CSP violations | **PASS** |
+| **BQA-03** | Desktop (`1280x800`) & Mobile (`390x844`) layout | `anon` | Clean responsive layout, zero horizontal overflow | Verified on `/`, `/login`, `/register` (`body` 375.2px–390.4px) | **PASS** |
+| **BQA-04** | Unauthenticated exchange route guard | `anon` | Redirect to `/login?redirect=...`; Supabase REST allowed by CSP | `/rent`, `/ride`, `/carry` fired Supabase `200` requests and redirected to `/login` | **PASS** |
+| **BQA-05** | Authenticated login, `/activity`, `/verification-status`, Sign Out | Synthetic student | Login succeeds; activity & verification status load; Sign Out clears session | Login succeeded; `/activity` & `/verification-status` loaded (`200`); Sign Out returned to `/` | **PASS** |
+| **BQA-06** | Unverified student exchange gate | Synthetic unverified student | `/rent`, `/ride`, `/carry` redirect to `/verify-student` | All three redirected to `/verify-student` as expected | **PASS** |
+| **BQA-07** | `/profile` direct navigation during auth settle | Synthetic student | Profile page loads or redirects cleanly | Observed `"Loading student profile..."` + `401` on `profiles` during direct full-page `goto('/profile')` settle | **PARTIAL / AUTH-SETTLE** |
+| **BQA-08** | Live OSM map tiles (`tile.openstreetmap.org`) & dual-session admin UI | Verified student / Admin | Map tiles render under CSP; second admin session prompts for key | `tile.openstreetmap.org` verified in CSP `img-src` header; live map & dual-session admin UI unexercised in browser (covered by SQL/RPC tests) | **UNVERIFIED IN BROWSER** |
