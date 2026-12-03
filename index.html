@@ -23,20 +23,7 @@
     <meta name="twitter:image" content="/favicon.svg" />
 
     <title>ZENWAY — Campus Student Mobility & Micro-Exchange</title>
-    <script>
-      (function() {
-        try {
-          var t = localStorage.getItem('zenway_theme') || localStorage.getItem('theme');
-          if (t === 'dark') {
-            document.documentElement.classList.add('dark');
-          } else {
-            document.documentElement.classList.remove('dark');
-          }
-        } catch (e) {
-          document.documentElement.classList.remove('dark');
-        }
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

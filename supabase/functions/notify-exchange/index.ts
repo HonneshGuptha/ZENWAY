@@ -1,20 +1,19 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
+import {
+  buildNotificationDedupKey,
+  escapeHtml,
+  timingSafeEqual,
+  validateAppUrl,
+  validateWebhookPayload,
+  type SupportedTable,
+} from "./security.ts";
 
-export const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+const JSON_HEADERS = {
+  "Content-Type": "application/json",
+  "X-Content-Type-Options": "nosniff",
+  "Cache-Control": "no-store",
 };
-
-interface WebhookPayload {
-  type?: string;
-  table?: string;
-  schema?: string;
-  record?: Record<string, any>;
-  old_record?: Record<string, any> | null;
-  [key: string]: any;
-}
 
 interface NotificationEmailTemplate {
   subject: string;
@@ -77,25 +76,132 @@ const serviceTemplates = {
   },
 } as const;
 
+function jsonResponse(body: Record<string, unknown>, status: number): Response {
+  return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+}
+
+async function resolveAuthoritativeRecipient(
+  supabase: ReturnType<typeof createClient>,
+  tableName: SupportedTable,
+  eventType: "INSERT" | "UPDATE",
+  recordId: string,
+  previousStatus: string | null
+): Promise<
+  | { ok: true; recipientId: string }
+  | { ok: false; status: number; ignore?: boolean; reason: string }
+> {
+  if (tableName === "rental_requests") {
+    const { data, error } = await supabase
+      .from("rental_requests")
+      .select("id, owner_id, renter_id, status")
+      .eq("id", recordId)
+      .maybeSingle();
+
+    if (error || !data) {
+      return { ok: false, status: 404, reason: "Authoritative record not found" };
+    }
+
+    if (eventType === "INSERT") {
+      return { ok: true, recipientId: data.owner_id };
+    }
+
+    if (data.status !== "accepted" || previousStatus === "accepted") {
+      return { ok: false, status: 200, ignore: true, reason: "Status transition ignored" };
+    }
+    return { ok: true, recipientId: data.renter_id };
+  }
+
+  if (tableName === "ride_requests") {
+    const { data, error } = await supabase
+      .from("ride_requests")
+      .select("id, ride_id, passenger_id, status, rides!inner(driver_id)")
+      .eq("id", recordId)
+      .maybeSingle();
+
+    if (error || !data) {
+      return { ok: false, status: 404, reason: "Authoritative record not found" };
+    }
+
+    if (eventType === "INSERT") {
+      const rideRel = Array.isArray(data.rides) ? data.rides[0] : data.rides;
+      const driverId = (rideRel as { driver_id?: string } | null)?.driver_id;
+      if (!driverId) {
+        return { ok: false, status: 404, reason: "Authoritative ride driver not found" };
+      }
+      return { ok: true, recipientId: driverId };
+    }
+
+    if (data.status !== "accepted" || previousStatus === "accepted") {
+      return { ok: false, status: 200, ignore: true, reason: "Status transition ignored" };
+    }
+    return { ok: true, recipientId: data.passenger_id };
+  }
+
+  // carry_requests
+  const { data, error } = await supabase
+    .from("carry_requests")
+    .select("id, requester_id, status")
+    .eq("id", recordId)
+    .maybeSingle();
+
+  if (error || !data) {
+    return { ok: false, status: 404, reason: "Authoritative record not found" };
+  }
+
+  if (eventType === "UPDATE" && (data.status !== "accepted" || previousStatus === "accepted")) {
+    return { ok: false, status: 200, ignore: true, reason: "Status transition ignored" };
+  }
+  return { ok: true, recipientId: data.requester_id };
+}
+
 Deno.serve(async (req: Request) => {
-  // Handle CORS preflight requests
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+  // Restrict HTTP methods: internal webhook only accepts POST
+  if (req.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed" }, 405);
   }
 
   try {
-    // 1. Initialize Supabase Admin client
-    const supabaseUrl = Deno.env.get("SUPABASE_URL");
-    const supabaseServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-
-    if (!supabaseUrl || !supabaseServiceRoleKey) {
-      console.error("Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY environment variables");
-      return new Response(
-        JSON.stringify({ error: "Missing Supabase configuration in Edge Function environment." }),
-        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+    // 1. Authenticate caller using dedicated shared webhook secret
+    const expectedSecret = Deno.env.get("NOTIFY_EXCHANGE_WEBHOOK_SECRET")?.trim();
+    if (!expectedSecret) {
+      console.error("[notify-exchange] Missing NOTIFY_EXCHANGE_WEBHOOK_SECRET");
+      return jsonResponse({ error: "Server configuration error" }, 500);
     }
 
+    const providedSecret = req.headers.get("x-zenway-webhook-secret")?.trim() ?? "";
+    if (!providedSecret || !timingSafeEqual(providedSecret, expectedSecret)) {
+      console.warn("[notify-exchange] Rejected unauthorized webhook request");
+      return jsonResponse({ error: "Unauthorized" }, 401);
+    }
+
+    // 2. Validate required environment configuration (no hardcoded production fallbacks)
+    const supabaseUrl = Deno.env.get("SUPABASE_URL");
+    const supabaseServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const brevoApiKey = Deno.env.get("BREVO_API_KEY");
+    const brevoSenderEmail = Deno.env.get("BREVO_SENDER_EMAIL")?.trim();
+    const appUrl = validateAppUrl(Deno.env.get("APP_URL"));
+
+    if (!supabaseUrl || !supabaseServiceRoleKey || !brevoApiKey || !brevoSenderEmail || !appUrl) {
+      console.error("[notify-exchange] Incomplete Edge Function environment configuration");
+      return jsonResponse({ error: "Server configuration error" }, 500);
+    }
+
+    // 3. Parse and validate webhook payload
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
+      return jsonResponse({ error: "Malformed JSON payload" }, 400);
+    }
+
+    const validation = validateWebhookPayload(rawBody);
+    if (!validation.ok) {
+      return jsonResponse({ error: validation.reason }, validation.status);
+    }
+
+    const validated = validation.data;
+
+    // 4. Initialize Supabase Admin client and verify against authoritative DB state
     const supabase = createClient(supabaseUrl, supabaseServiceRoleKey, {
       auth: {
         autoRefreshToken: false,
@@ -103,214 +209,140 @@ Deno.serve(async (req: Request) => {
       },
     });
 
-    // 2. Parse incoming Webhook payload
-    const body: WebhookPayload = await req.json();
-    console.log("Received notify-exchange payload:", JSON.stringify(body));
+    const authResolution = await resolveAuthoritativeRecipient(
+      supabase,
+      validated.tableName,
+      validated.eventType,
+      validated.recordId,
+      validated.previousStatus
+    );
 
-    const eventType = body.type ?? "INSERT";
-    const tableName = body.table ?? body.table_name;
-    const record = body.record ?? body.new ?? body;
-    const oldRecord = body.old_record ?? body.old;
-
-    // Filter tables: only handle supported exchange requests
-    if (
-      !tableName ||
-      (tableName !== "rental_requests" && tableName !== "ride_requests" && tableName !== "carry_requests")
-    ) {
-      return new Response(
-        JSON.stringify({
-          message: `Ignored table '${tableName}'. Supported tables: 'rental_requests', 'ride_requests', 'carry_requests'.`,
-        }),
-        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+    if (!authResolution.ok) {
+      if (authResolution.ignore) {
+        return jsonResponse({ ignored: true, reason: authResolution.reason }, 200);
+      }
+      return jsonResponse({ error: authResolution.reason }, authResolution.status);
     }
 
-    const serviceTemplate =
-      tableName === "rental_requests"
-        ? serviceTemplates.rental_requests
-        : tableName === "ride_requests"
-          ? serviceTemplates.ride_requests
-          : serviceTemplates.carry_requests;
+    const recipientId = authResolution.recipientId;
 
-    // 3. Determine recipient and notification context based on eventType
-    let recipientId: string | undefined = undefined;
-    let emailTemplate: NotificationEmailTemplate;
+    // 5. Idempotency / replay protection
+    const dedupKey = buildNotificationDedupKey(validated);
+    const { error: dedupError } = await supabase
+      .from("notification_dispatch_log")
+      .insert({
+        dedup_key: dedupKey,
+        table_name: validated.tableName,
+        event_type: validated.eventType,
+        record_id: validated.recordId,
+      });
 
-    if (eventType === "INSERT") {
-      // Notify the listing owner, driver, or carry requester for a new request.
-      emailTemplate = serviceTemplate.insert;
-
-      if (tableName === "rental_requests") {
-        recipientId = record.owner_id;
-      } else if (tableName === "ride_requests") {
-        recipientId = record.driver_id;
-
-        // If driver_id is not directly in the request record, look it up from the rides table
-        if (!recipientId && record.ride_id) {
-          const { data: rideData, error: rideError } = await supabase
-            .from("rides")
-            .select("driver_id")
-            .eq("id", record.ride_id)
-            .maybeSingle();
-
-          if (rideError) {
-            console.error("Error looking up ride for request:", rideError);
-          } else if (rideData?.driver_id) {
-            recipientId = rideData.driver_id;
-          }
-        }
-      } else if (tableName === "carry_requests") {
-        recipientId = record.requester_id;
-      }
-    } else if (eventType === "UPDATE") {
-      // Status update: Check if request was accepted
-      const currentStatus = record.status;
-      const previousStatus = oldRecord?.status;
-
-      if (currentStatus !== "accepted" || previousStatus === "accepted") {
-        return new Response(
-          JSON.stringify({
-            message: `Ignored UPDATE from status '${previousStatus}' to '${currentStatus}'. Only transitions to 'accepted' trigger notification.`,
-          }),
-          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+    if (dedupError) {
+      if (dedupError.code === "23505") {
+        console.log(
+          `[notify-exchange] Deduplicated ${validated.eventType} on ${validated.tableName} (${validated.recordId})`
         );
+        return jsonResponse({ success: true, deduplicated: true }, 200);
       }
-
-      // Notify the requester that their request was accepted.
-      emailTemplate = serviceTemplate.accepted;
-
-      if (tableName === "rental_requests") {
-        recipientId = record.renter_id;
-      } else if (tableName === "ride_requests") {
-        recipientId = record.passenger_id;
-      } else if (tableName === "carry_requests") {
-        recipientId = record.requester_id;
-      }
-    } else {
-      return new Response(
-        JSON.stringify({ message: `Ignored unhandled event type '${eventType}'.` }),
-        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+      console.error("[notify-exchange] Failed to record dispatch dedup key:", dedupError.code);
+      return jsonResponse({ error: "Notification dispatch guard failed" }, 500);
     }
 
-    if (!recipientId) {
-      console.error(`Could not resolve recipient ID for ${eventType} on ${tableName}:`, record);
-      return new Response(
-        JSON.stringify({ error: `Could not resolve recipient ID for ${tableName} ${eventType} event.` }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
-
-    // 4. Query profiles table to retrieve recipient full name and email
-    const { data: profile, error: profileError } = await supabase
+    // 6. Query recipient profile & email server-side
+    const { data: profile } = await supabase
       .from("profiles")
       .select("full_name, email")
       .eq("id", recipientId)
       .maybeSingle();
 
-    if (profileError) {
-      console.warn("Notice: Query to profiles encountered error:", profileError.message);
-    }
-
-    let recipientName = profile?.full_name?.trim() || "Campus Peer";
+    const rawName = profile?.full_name?.trim() || "Campus Peer";
     let recipientEmail = profile?.email?.trim();
 
-    // Secondary fallback: query auth.users if profiles.email is not populated
     if (!recipientEmail) {
-      const { data: authUserData, error: authUserError } = await supabase.auth.admin.getUserById(recipientId);
+      const { data: authUserData, error: authUserError } = await supabase.auth.admin.getUserById(
+        recipientId
+      );
       if (!authUserError && authUserData?.user?.email) {
-        recipientEmail = authUserData.user.email;
+        recipientEmail = authUserData.user.email.trim();
       }
     }
 
     if (!recipientEmail) {
-      console.error(`Unable to find email address for recipient ID ${recipientId} (${eventType} on ${tableName})`);
-      return new Response(
-        JSON.stringify({ error: `Recipient email could not be located for profile ${recipientId}` }),
-        { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      await supabase.from("notification_dispatch_log").delete().eq("dedup_key", dedupKey);
+      console.error(
+        `[notify-exchange] Recipient email unavailable for ${validated.tableName} (${validated.recordId})`
       );
+      return jsonResponse({ error: "Recipient email unavailable" }, 404);
     }
 
-    console.log(`[notify-exchange] Preparing ${eventType} notification email for ${recipientEmail} (${recipientName}) on ${tableName}`);
+    const serviceTemplate = serviceTemplates[validated.tableName];
+    const emailTemplate: NotificationEmailTemplate =
+      validated.eventType === "INSERT" ? serviceTemplate.insert : serviceTemplate.accepted;
 
-    // 5. Verify Brevo API Key
-    const brevoApiKey = Deno.env.get("BREVO_API_KEY");
-    if (!brevoApiKey) {
-      console.error("Missing BREVO_API_KEY environment variable");
-      return new Response(
-        JSON.stringify({ error: "Missing BREVO_API_KEY environment variable." }),
-        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
+    // 7. Escape all user-controlled and dynamic values before HTML interpolation
+    const safeRecipientName = escapeHtml(rawName);
+    const safeRecipientEmail = escapeHtml(recipientEmail);
+    const safeAppUrl = escapeHtml(appUrl);
+    const safeSubject = escapeHtml(emailTemplate.subject);
+    const safeServiceName = escapeHtml(serviceTemplate.name);
+    const safeHeading = escapeHtml(emailTemplate.heading);
+    const safeSubheading = escapeHtml(emailTemplate.subheading);
+    const safeBody = escapeHtml(emailTemplate.body);
 
-    const brevoSenderEmail = Deno.env.get("BREVO_SENDER_EMAIL") || "notifications@zenway.in";
-    const appUrl = Deno.env.get("APP_URL") || "https://zenway.in";
-    const emailSubject = emailTemplate.subject;
-
-    // 6. Build Professional HTML Email
     const emailHtml = `
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${emailSubject}</title>
+  <title>${safeSubject}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #0f172a; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #f8fafc;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #0f172a; padding: 40px 16px;">
     <tr>
       <td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 580px; background-color: #1e293b; border-radius: 12px; border: 1px solid #334155; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);">
-          <!-- Header Banner -->
           <tr>
             <td style="padding: 32px 32px 24px; background: linear-gradient(135deg, ${serviceTemplate.accent} 0%, ${serviceTemplate.accentDark} 100%); text-align: left;">
-              <span style="font-size: 13px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #a7f3d0;">ZENWAY ${serviceTemplate.name}</span>
+              <span style="font-size: 13px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #a7f3d0;">ZENWAY ${safeServiceName}</span>
               <h1 style="margin: 8px 0 0; font-size: 24px; font-weight: 800; color: #ffffff; letter-spacing: -0.02em;">ZENWAY</h1>
             </td>
           </tr>
-
-          <!-- Main Content -->
           <tr>
             <td style="padding: 36px 32px; text-align: left;">
               <p style="margin: 0 0 16px; font-size: 16px; line-height: 24px; color: #94a3b8;">
-                Hi <strong style="color: #f8fafc;">${recipientName}</strong>,
+                Hi <strong style="color: #f8fafc;">${safeRecipientName}</strong>,
               </p>
-
               <div style="background-color: #0f172a; border-left: 4px solid ${serviceTemplate.accent}; border-radius: 6px; padding: 18px 20px; margin: 24px 0;">
                 <p style="margin: 0; font-size: 17px; font-weight: 600; line-height: 26px; color: #f1f5f9;">
-                  ${emailTemplate.heading}
+                  ${safeHeading}
                 </p>
                 <p style="margin: 8px 0 0; font-size: 14px; line-height: 20px; color: #94a3b8;">
-                  ${emailTemplate.subheading}
+                  ${safeSubheading}
                 </p>
               </div>
-
               <p style="margin: 0 0 28px; font-size: 15px; line-height: 24px; color: #cbd5e1;">
-                ${emailTemplate.body}
+                ${safeBody}
               </p>
-
               <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin: 32px 0 16px;">
                 <tr>
                   <td align="center" style="border-radius: 8px; background-color: ${serviceTemplate.accent};">
-                    <a href="${appUrl}" target="_blank" style="display: inline-block; padding: 14px 28px; font-size: 15px; font-weight: 600; color: #ffffff; text-decoration: none; border-radius: 8px; letter-spacing: 0.01em;">
+                    <a href="${safeAppUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 14px 28px; font-size: 15px; font-weight: 600; color: #ffffff; text-decoration: none; border-radius: 8px; letter-spacing: 0.01em;">
                       Log In to ZENWAY Dashboard &rarr;
                     </a>
                   </td>
                 </tr>
               </table>
-
               <p style="margin: 28px 0 0; font-size: 13px; line-height: 20px; color: #64748b;">
                 Safe, verified peer-to-peer campus transit. Maintain communication exclusively via authenticated campus channels.
               </p>
             </td>
           </tr>
-
-          <!-- Footer -->
           <tr>
             <td style="padding: 24px 32px; background-color: #172033; border-top: 1px solid #334155; text-align: center;">
               <p style="margin: 0; font-size: 12px; color: #64748b; line-height: 18px;">
                 Sent securely by ZENWAY Campus Mobility System.<br>
-                This automated notification was delivered to <span style="color: #94a3b8;">${recipientEmail}</span>.
+                This automated notification was delivered to <span style="color: #94a3b8;">${safeRecipientEmail}</span>.
               </p>
             </td>
           </tr>
@@ -322,7 +354,7 @@ Deno.serve(async (req: Request) => {
 </html>
     `.trim();
 
-    // 7. Dispatch Transactional Email via Brevo API
+    // 8. Dispatch Transactional Email via Brevo API
     const brevoPayload = {
       sender: {
         name: "ZENWAY Campus",
@@ -331,59 +363,60 @@ Deno.serve(async (req: Request) => {
       to: [
         {
           email: recipientEmail,
-          name: recipientName,
+          name: rawName,
         },
       ],
-      subject: emailSubject,
+      subject: emailTemplate.subject,
       htmlContent: emailHtml,
     };
 
-    const brevoResponse = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: {
-        "accept": "application/json",
-        "content-type": "application/json",
-        "api-key": brevoApiKey,
-      },
-      body: JSON.stringify(brevoPayload),
-    });
-
-    const brevoResponseBody = await brevoResponse.json().catch(() => ({}));
+    let brevoResponse: Response;
+    try {
+      brevoResponse = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/json",
+          "api-key": brevoApiKey,
+        },
+        body: JSON.stringify(brevoPayload),
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch (fetchErr: unknown) {
+      // Release dedup key on transient network/timeout failure so legitimate retries succeed
+      await supabase.from("notification_dispatch_log").delete().eq("dedup_key", dedupKey);
+      const errName = fetchErr instanceof Error ? fetchErr.name : "FetchError";
+      console.error(
+        `[notify-exchange] Brevo request exception (${errName}) for ${validated.eventType} on ${validated.tableName} (${validated.recordId})`
+      );
+      return jsonResponse({ error: "Email delivery unavailable" }, 502);
+    }
 
     if (!brevoResponse.ok) {
+      if (brevoResponse.status === 429 || brevoResponse.status >= 500) {
+        await supabase.from("notification_dispatch_log").delete().eq("dedup_key", dedupKey);
+      }
       console.error(
-        `[Brevo Error] Status: ${brevoResponse.status} - Failed to dispatch email for ${eventType} on ${tableName} to ${recipientEmail}:`,
-        brevoResponseBody
+        `[notify-exchange] Brevo dispatch failed with status ${brevoResponse.status} for ${validated.eventType} on ${validated.tableName} (${validated.recordId})`
       );
-      return new Response(
-        JSON.stringify({
-          error: "Failed to dispatch email via Brevo API",
-          status: brevoResponse.status,
-          details: brevoResponseBody,
-        }),
-        { status: brevoResponse.status, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+      return jsonResponse({ error: "Email delivery failed" }, 502);
     }
 
     console.log(
-      `[Brevo Success] Dispatched ${eventType} notification to ${recipientEmail} (${recipientName}) for ${tableName}. Message ID: ${brevoResponseBody.messageId}`
+      `[notify-exchange] Dispatched ${validated.eventType} notification for ${validated.tableName} (${validated.recordId})`
     );
 
-    return new Response(
-      JSON.stringify({
+    return jsonResponse(
+      {
         success: true,
-        message: "Campus notification dispatched successfully via Brevo.",
-        message_id: brevoResponseBody.messageId,
-        recipient: recipientEmail,
-        event: eventType,
-      }),
-      { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        event: validated.eventType,
+        table: validated.tableName,
+      },
+      200
     );
-  } catch (err: any) {
-    console.error("Unhandled error in notify-exchange function:", err);
-    return new Response(
-      JSON.stringify({ error: "Internal Server Error", message: err?.message || String(err) }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+  } catch (err: unknown) {
+    const errName = err instanceof Error ? err.name : "UnknownError";
+    console.error(`[notify-exchange] Unhandled error (${errName})`);
+    return jsonResponse({ error: "Internal Server Error" }, 500);
   }
 });

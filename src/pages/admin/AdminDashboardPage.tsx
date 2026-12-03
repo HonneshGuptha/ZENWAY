@@ -118,35 +118,19 @@ export function AdminDashboardPage() {
   const [isLoadingLocalities, setIsLoadingLocalities] = React.useState(false)
   const [processingLocalityId, setProcessingLocalityId] = React.useState<string | null>(null)
 
-  // Fetch pending verifications for quick queue
+  // Fetch pending verifications for quick queue via active-session-guarded admin RPC
   const fetchPendingVerifications = React.useCallback(async () => {
     try {
-      const { data, error } = await supabase
-        .from("student_verifications")
-        .select(`
-          id,
-          user_id,
-          student_id_number,
-          id_document_path,
-          document_type,
-          status,
-          created_at,
-          profiles:user_id (
-            full_name,
-            email,
-            university_name
-          )
-        `)
-        .eq("status", "pending")
-        .order("created_at", { ascending: false })
-        .limit(5)
+      const { data, error } = await (supabase.rpc as any)("get_admin_verifications", {
+        p_status: "pending",
+      })
 
       if (error) {
         console.warn("[AdminDashboard] Pending verifications error:", error)
         return
       }
 
-      const formatted: PendingVerificationItem[] = (data || []).map((row: any) => ({
+      const formatted: PendingVerificationItem[] = (data || []).slice(0, 5).map((row: any) => ({
         id: row.id,
         user_id: row.user_id,
         student_id_number: row.student_id_number,
@@ -154,9 +138,9 @@ export function AdminDashboardPage() {
         document_type: row.document_type || "student_id",
         status: row.status,
         created_at: row.created_at,
-        full_name: row.profiles?.full_name || "Anonymous Student",
-        email: row.profiles?.email || "—",
-        university_name: row.profiles?.university_name || "Campus Community",
+        full_name: row.full_name || "Anonymous Student",
+        email: row.email || "—",
+        university_name: row.university_name || "Campus Community",
       }))
       setPendingList(formatted)
     } catch (err) {
