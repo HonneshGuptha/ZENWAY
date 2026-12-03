@@ -137,6 +137,8 @@ describe("Phase S1 — Edge Function, Migration, and Deployment Hardening Invari
     expect(edgeFn).not.toContain("https://zenway.in");
     expect(edgeFn).not.toMatch(/console\.(log|error|warn)\([^;]*JSON\.stringify/);
     expect(edgeFn).not.toMatch(/console\.(log|error|warn)\([^;]*recipientEmail/);
+    expect(edgeFn).toContain("AbortSignal.timeout");
+    expect(edgeFn).toContain("brevoResponse.status === 429");
   });
 
   it("enforces Phase S1 database security invariants in migration 20261204000001", () => {
@@ -147,6 +149,9 @@ describe("Phase S1 — Edge Function, Migration, and Deployment Hardening Invari
     expect(migration).toContain("REVOKE SELECT (email) ON public.profiles FROM PUBLIC, anon, authenticated");
     expect(migration).toContain("ALTER TABLE public.admin_access_config ENABLE ROW LEVEL SECURITY");
     expect(migration).toContain("CREATE TABLE IF NOT EXISTS public.admin_key_attempts");
+    expect(migration).toContain("ADD COLUMN IF NOT EXISTS auth_session_id");
+    expect(migration).toContain("auth.jwt()->>'session_id'");
+    expect(migration).toContain("ON CONFLICT (admin_id) DO NOTHING");
     expect(migration).toContain("REVOKE ALL ON FUNCTION public.get_presentation_backup_data() FROM PUBLIC, anon, authenticated");
     expect(migration).toContain("REVOKE ALL ON FUNCTION public.execute_presentation_clean_slate_reset(text) FROM PUBLIC, anon, authenticated");
     expect(migration).toContain("REVOKE ALL ON FUNCTION public.clean_slate_demo_reset(text) FROM PUBLIC, anon, authenticated");

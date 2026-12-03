@@ -370,18 +370,30 @@ Deno.serve(async (req: Request) => {
       htmlContent: emailHtml,
     };
 
-    const brevoResponse = await fetch("https://api.brevo.com/v3/smtp/email", {
-      method: "POST",
-      headers: {
-        accept: "application/json",
-        "content-type": "application/json",
-        "api-key": brevoApiKey,
-      },
-      body: JSON.stringify(brevoPayload),
-    });
+    let brevoResponse: Response;
+    try {
+      brevoResponse = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: {
+          accept: "application/json",
+          "content-type": "application/json",
+          "api-key": brevoApiKey,
+        },
+        body: JSON.stringify(brevoPayload),
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch (fetchErr: unknown) {
+      // Release dedup key on transient network/timeout failure so legitimate retries succeed
+      await supabase.from("notification_dispatch_log").delete().eq("dedup_key", dedupKey);
+      const errName = fetchErr instanceof Error ? fetchErr.name : "FetchError";
+      console.error(
+        `[notify-exchange] Brevo request exception (${errName}) for ${validated.eventType} on ${validated.tableName} (${validated.recordId})`
+      );
+      return jsonResponse({ error: "Email delivery unavailable" }, 502);
+    }
 
     if (!brevoResponse.ok) {
-      if (brevoResponse.status >= 500) {
+      if (brevoResponse.status === 429 || brevoResponse.status >= 500) {
         await supabase.from("notification_dispatch_log").delete().eq("dedup_key", dedupKey);
       }
       console.error(

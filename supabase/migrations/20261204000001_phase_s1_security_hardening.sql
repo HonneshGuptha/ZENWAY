@@ -203,10 +203,71 @@ ALTER TABLE public.admin_key_attempts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.admin_key_attempts FROM PUBLIC, anon, authenticated;
 GRANT ALL ON public.admin_key_attempts TO service_role;
 
+ALTER TABLE public.admin_sessions
+    ADD COLUMN IF NOT EXISTS auth_session_id text NULL;
+
+CREATE OR REPLACE FUNCTION public.has_active_admin_session()
+RETURNS boolean AS $$
+DECLARE
+    v_auth_session_id text;
+BEGIN
+    IF auth.uid() IS NULL OR NOT public.is_admin() THEN
+        RETURN false;
+    END IF;
+
+    v_auth_session_id := NULLIF(auth.jwt()->>'session_id', '');
+
+    RETURN EXISTS (
+        SELECT 1
+        FROM public.admin_sessions s
+        WHERE s.admin_id = auth.uid()
+          AND s.expires_at > now()
+          AND (
+              (v_auth_session_id IS NOT NULL AND s.auth_session_id = v_auth_session_id)
+              OR (v_auth_session_id IS NULL AND s.auth_session_id IS NULL)
+          )
+    );
+END;
+$$ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp;
+
+REVOKE EXECUTE ON FUNCTION public.has_active_admin_session() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.has_active_admin_session() TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.admin_sign_out()
+RETURNS boolean AS $$
+DECLARE
+    v_auth_session_id text;
+BEGIN
+    IF auth.uid() IS NOT NULL THEN
+        v_auth_session_id := NULLIF(auth.jwt()->>'session_id', '');
+
+        DELETE FROM public.admin_sessions
+        WHERE admin_id = auth.uid()
+          AND (
+              (v_auth_session_id IS NOT NULL AND auth_session_id = v_auth_session_id)
+              OR (v_auth_session_id IS NULL AND auth_session_id IS NULL)
+          );
+
+        PERFORM public.create_audit_log(
+            auth.uid(),
+            'ADMIN_SIGNED_OUT',
+            'admin_sessions',
+            auth.uid(),
+            jsonb_build_object('admin_id', auth.uid(), 'auth_session_id', v_auth_session_id)
+        );
+    END IF;
+    RETURN true;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp;
+
+REVOKE EXECUTE ON FUNCTION public.admin_sign_out() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_sign_out() TO authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.verify_admin_access_key(p_key text)
 RETURNS boolean AS $$
 DECLARE
     v_admin_id uuid;
+    v_auth_session_id text;
     v_stored_hash text;
     v_token text;
     v_is_valid boolean;
@@ -223,14 +284,20 @@ BEGIN
         RETURN false;
     END IF;
 
-    -- Server-side brute-force throttling check
+    v_auth_session_id := NULLIF(auth.jwt()->>'session_id', '');
+
+    -- Ensure attempt row exists before locking so concurrent requests serialize safely
+    INSERT INTO public.admin_key_attempts (admin_id, failed_attempts)
+    VALUES (v_admin_id, 0)
+    ON CONFLICT (admin_id) DO NOTHING;
+
     SELECT failed_attempts, last_failed_at, locked_until
     INTO v_attempt
     FROM public.admin_key_attempts
     WHERE admin_id = v_admin_id
     FOR UPDATE;
 
-    IF FOUND AND v_attempt.locked_until IS NOT NULL AND v_attempt.locked_until > now() THEN
+    IF v_attempt.locked_until IS NOT NULL AND v_attempt.locked_until > now() THEN
         PERFORM public.create_audit_log(
             v_admin_id,
             'ADMIN_ACCESS_KEY_LOCKED',
@@ -253,24 +320,28 @@ BEGIN
 
     IF v_is_valid THEN
         DELETE FROM public.admin_key_attempts WHERE admin_id = v_admin_id;
-        DELETE FROM public.admin_sessions WHERE admin_id = v_admin_id AND expires_at < now();
+        DELETE FROM public.admin_sessions
+        WHERE admin_id = v_admin_id
+          AND (expires_at < now() OR auth_session_id IS NOT DISTINCT FROM v_auth_session_id);
 
         v_token := encode(gen_random_bytes(32), 'hex');
-        INSERT INTO public.admin_sessions (admin_id, session_token, expires_at)
-        VALUES (v_admin_id, v_token, now() + interval '2 hours');
+        INSERT INTO public.admin_sessions (admin_id, session_token, auth_session_id, expires_at)
+        VALUES (v_admin_id, v_token, v_auth_session_id, now() + interval '2 hours');
 
         PERFORM public.create_audit_log(
             v_admin_id,
             'ADMIN_ACCESS_KEY_VERIFIED',
             'admin_sessions',
             v_admin_id,
-            jsonb_build_object('admin_id', v_admin_id, 'action', 'session_granted')
+            jsonb_build_object('admin_id', v_admin_id, 'action', 'session_granted', 'auth_session_id', v_auth_session_id)
         );
 
         RETURN true;
     ELSE
-        -- Reset failure counter if last failure was > 15 minutes ago
-        IF FOUND AND v_attempt.last_failed_at IS NOT NULL AND v_attempt.last_failed_at > (now() - interval '15 minutes') THEN
+        -- Reset failure counter if lockout expired or last failure was > 15 minutes ago
+        IF v_attempt.locked_until IS NOT NULL AND v_attempt.locked_until <= now() THEN
+            v_new_failures := 1;
+        ELSIF v_attempt.last_failed_at IS NOT NULL AND v_attempt.last_failed_at > (now() - interval '15 minutes') THEN
             v_new_failures := COALESCE(v_attempt.failed_attempts, 0) + 1;
         ELSE
             v_new_failures := 1;
@@ -281,12 +352,11 @@ BEGIN
             ELSE NULL
         END;
 
-        INSERT INTO public.admin_key_attempts (admin_id, failed_attempts, last_failed_at, locked_until)
-        VALUES (v_admin_id, v_new_failures, now(), v_locked_until)
-        ON CONFLICT (admin_id) DO UPDATE SET
-            failed_attempts = EXCLUDED.failed_attempts,
-            last_failed_at = EXCLUDED.last_failed_at,
-            locked_until = EXCLUDED.locked_until;
+        UPDATE public.admin_key_attempts
+        SET failed_attempts = v_new_failures,
+            last_failed_at = now(),
+            locked_until = v_locked_until
+        WHERE admin_id = v_admin_id;
 
         PERFORM public.create_audit_log(
             v_admin_id,
