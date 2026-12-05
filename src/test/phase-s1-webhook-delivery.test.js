@@ -13,35 +13,55 @@ const id = "12345678-1234-4234-8234-123456789abc";
 function fixture(confirmed = true) {
   const receipts = new Map();
   const transport = vi.fn(async () => new Response(null, { status: 201 }));
-  const db = { from(table) {
-    const query = {
-      key: null, operation: "read", changes: {},
-      select() { return this; },
-      eq(column, key) {
-        this.key = key;
-        if (this.operation === "delete") receipts.delete(key);
-        if (this.operation === "update") receipts.set(key, this.changes.delivery_state);
-        return this;
-      },
-      update(changes) { this.operation = "update"; this.changes = changes; return this; },
-      delete() { this.operation = "delete"; return this; },
-      insert(row) {
-        if (receipts.has(row.dedup_key)) return { error: { code: "23505" } };
-        receipts.set(row.dedup_key, row.delivery_state);
-        return { error: null };
-      },
-      maybeSingle() {
-        const rows = {
-          rental_requests: { owner_id: id, renter_id: id, status: "accepted" },
-          notification_event_intents: confirmed ? { recipient_id: id } : null,
-          notification_dispatch_log: { delivery_state: receipts.get(this.key) },
-          profiles: { full_name: "<script>marker</script>", email: "qa@example.test" }
-        };
-        return { data: rows[table], error: null };
+  const db = {
+    rpc(fnName, args) {
+      if (fnName === "claim_notification_dispatch") {
+        const key = args.p_dedup_key;
+        const existing = receipts.get(key);
+        if (!existing) {
+          receipts.set(key, { delivery_state: "sending", attempt_count: 1, claimed_at: Date.now() });
+          return { data: { claimed: true, delivery_state: "sending", attempt_count: 1 }, error: null };
+        }
+        const staleSending =
+          existing.delivery_state === "sending" &&
+          Date.now() - existing.claimed_at > 5 * 60 * 1000 &&
+          existing.attempt_count < 3;
+        if (staleSending) {
+          existing.attempt_count += 1;
+          existing.claimed_at = Date.now();
+          return { data: { claimed: true, delivery_state: "sending", attempt_count: existing.attempt_count }, error: null };
+        }
+        return { data: { claimed: false, delivery_state: existing.delivery_state, attempt_count: existing.attempt_count }, error: null };
       }
-    };
-    return query;
-  }};
+      return { data: null, error: { message: `Unknown RPC ${fnName}` } };
+    },
+    from(table) {
+      const query = {
+        key: null, operation: "read", changes: {},
+        select() { return this; },
+        eq(column, key) {
+          this.key = key;
+          if (this.operation === "delete") receipts.delete(key);
+          if (this.operation === "update") {
+            const cur = receipts.get(key) || { attempt_count: 1, claimed_at: Date.now() };
+            receipts.set(key, { ...cur, delivery_state: this.changes.delivery_state });
+          }
+          return this;
+        },
+        update(changes) { this.operation = "update"; this.changes = changes; return this; },
+        delete() { this.operation = "delete"; return this; },
+        maybeSingle() {
+          const rows = {
+            rental_requests: { owner_id: id, renter_id: id, status: "accepted" },
+            notification_event_intents: confirmed ? { recipient_id: id } : null,
+            profiles: { full_name: "<script>marker</script>", email: "qa@example.test" }
+          };
+          return { data: rows[table], error: null };
+        }
+      };
+      return query;
+    }
+  };
   let handler;
   runInNewContext(outputText, {
     exports: {}, Response, AbortSignal, URL, fetch: transport, console,
@@ -82,7 +102,19 @@ it("retains an uncertain reservation after a lost provider response", async () =
   const { send, transport, receipts } = fixture();
   transport.mockRejectedValueOnce(new Error("lost response"));
   expect((await send()).status).toBe(502);
-  expect([...receipts.values()]).toEqual(["unknown"]);
+  expect([...receipts.values()].map(v => v.delivery_state)).toEqual(["unknown"]);
   expect((await send()).status).toBe(409);
+  expect(transport).toHaveBeenCalledTimes(1);
+});
+it("atomically reclaims a stale sending reservation once across concurrent workers", async () => {
+  const { send, transport, receipts } = fixture();
+  receipts.set(`rental_requests:UPDATE_ACCEPTED:${id}`, {
+    delivery_state: "sending",
+    attempt_count: 1,
+    claimed_at: Date.now() - 6 * 60 * 1000,
+  });
+  const results = await Promise.all([send(), send()]);
+  expect(results.filter(r => r.status === 200)).toHaveLength(1);
+  expect(results.filter(r => r.status === 409)).toHaveLength(1);
   expect(transport).toHaveBeenCalledTimes(1);
 });

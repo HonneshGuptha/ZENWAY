@@ -2,10 +2,10 @@
 
 ## 1. Verdict: **PARTIAL (Technical Security, Staging E2E & B2/B3 Integration Verified; Positive Admin Browser Run & Live Brevo Delivery Pending Owner Credentials/Secrets)**
 
-- **B1 Security Hotfix Branch (`fix/phase-s1-security-hardening`):** `18` test files / `245` tests passed (`src/test/phase-s1-security-hardening.test.ts` + `phase-s1-webhook-delivery.test.js`), `38/38` migrations (`validate_migrations.mjs`), `tsc -b && vite build` (`2.30s`), and `npm audit --omit=dev` (`0` prod vulnerabilities).
-- **Integrated B2/B3 + S1 Candidate (`feat/b2-b3-s1-integration-rc`):** `npm run verify` **PASS** (`eslint .` **0 errors**, `23` test files / `303` tests passed, `43/43` migrations OK, `tsc -b` `0`, `vite build` `5.30s`).
-- **PR #2 Reconciliation:** Actual GitHub **PR #2** is `release/b2-b3-rent-ride-carry-rc` at `4c16bb1` (not `chore/workflow-v2-setup`). `feat/b2-b3-s1-integration-rc` cleanly integrates `4c16bb1`, the staged Dec 3 maintenance protections (`20261203000001`–`20261203000002`), and Phase S1 (`20261204000001`–`20261205224501`).
-- **Staging (`uzazqbxexdawcumrwfbm`, PostgreSQL 17.12.0.002):** `43` migrations applied, `notify-exchange` v3 deployed, **42/42** live security/lockout/audit checks passed, **17/17** live E2E RENT/RIDE/CARRY transactions passed, and final authenticated browser regression passed (`0` `appendChild` errors, `0` CSP violations).
+- **B1 Security Hotfix Branch (`fix/phase-s1-security-hardening`):** `18` test files / `246` tests passed (`src/test/phase-s1-security-hardening.test.ts` 11 tests + `phase-s1-webhook-delivery.test.js` 5 tests), `39/39` migrations (`validate_migrations.mjs`), `tsc -b && vite build` (`3.54s`), and `npm audit --omit=dev` (`0` prod vulnerabilities).
+- **Integrated B2/B3 + S1 Candidate (`feat/b2-b3-s1-integration-rc`):** `npm run verify` **PASS** on final commit (`44/44` migrations OK).
+- **PR #2 Reconciliation:** Actual GitHub **PR #2** is `release/b2-b3-rent-ride-carry-rc` at `4c16bb1` (not `chore/workflow-v2-setup`). `feat/b2-b3-s1-integration-rc` cleanly integrates `4c16bb1`, the staged Dec 3 maintenance protections (`20261203000001`–`20261203000002`), and Phase S1 (`20261204000001`–`20261205231501`).
+- **Staging (`uzazqbxexdawcumrwfbm`, PostgreSQL 17.12.0.002):** Cumulative checks up to `20261205224501` (`43` migrations, `notify-exchange` v3) passed **42/42** security/lockout/audit checks, **17/17** E2E transactions, and final browser regression; `20261205231501` + updated `notify-exchange` are authored, locally verified, and awaiting explicit owner approval before persistent remote push.
 
 ## 2. Migration & Upgrade Compatibility Reconciliation
 | Environment / Branch | Migration Count | Exact Sequence | Status |
