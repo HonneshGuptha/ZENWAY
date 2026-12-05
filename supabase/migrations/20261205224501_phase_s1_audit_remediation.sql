@@ -134,10 +134,10 @@ ALTER POLICY vehicles_update_owner ON public.vehicles
 ALTER POLICY vehicles_delete_owner ON public.vehicles
     USING (owner_id = auth.uid() OR public.has_active_admin_session());
 
-ALTER POLICY rental_requests_select ON public.rental_requests
+ALTER POLICY rental_requests_select_parties ON public.rental_requests
     USING (renter_id = auth.uid() OR owner_id = auth.uid() OR public.has_active_admin_session());
 
-ALTER POLICY rental_requests_update ON public.rental_requests
+ALTER POLICY rental_requests_update_lifecycle ON public.rental_requests
     USING (
         renter_id = auth.uid()
         OR owner_id = auth.uid()
@@ -153,7 +153,7 @@ ALTER POLICY rental_requests_update ON public.rental_requests
 ALTER POLICY rental_requests_delete_admin ON public.rental_requests
     USING (public.has_active_admin_session());
 
-ALTER POLICY rides_select_browse ON public.rides
+ALTER POLICY rides_select_feed ON public.rides
     USING (
         status = 'scheduled'
         OR (auth.uid() IS NOT NULL AND (driver_id = auth.uid() OR public.has_active_admin_session()))
@@ -166,27 +166,27 @@ ALTER POLICY rides_update_driver ON public.rides
 ALTER POLICY rides_delete_driver ON public.rides
     USING (driver_id = auth.uid() OR public.has_active_admin_session());
 
-ALTER POLICY ride_requests_select ON public.ride_requests
+ALTER POLICY ride_requests_select_parties ON public.ride_requests
     USING (
         passenger_id = auth.uid()
         OR EXISTS (SELECT 1 FROM public.rides r WHERE r.id = ride_requests.ride_id AND r.driver_id = auth.uid())
         OR public.has_active_admin_session()
     );
 
-ALTER POLICY ride_requests_update ON public.ride_requests
+ALTER POLICY ride_requests_update_passenger_cancel ON public.ride_requests
     USING (passenger_id = auth.uid() OR public.has_active_admin_session())
     WITH CHECK (status = 'cancelled' OR public.has_active_admin_session());
 
 ALTER POLICY ride_requests_delete_admin ON public.ride_requests
     USING (public.has_active_admin_session());
 
-ALTER POLICY carry_requests_select ON public.carry_requests
+ALTER POLICY carry_requests_select_feed ON public.carry_requests
     USING (
         status = 'open'
         OR (auth.uid() IS NOT NULL AND (requester_id = auth.uid() OR assigned_carrier_id = auth.uid() OR public.has_active_admin_session()))
     );
 
-ALTER POLICY carry_requests_update ON public.carry_requests
+ALTER POLICY carry_requests_update_parties ON public.carry_requests
     USING (requester_id = auth.uid() OR assigned_carrier_id = auth.uid() OR public.has_active_admin_session())
     WITH CHECK (
         (requester_id = auth.uid() AND status IN ('open', 'cancelled', 'delivered'))
@@ -197,14 +197,14 @@ ALTER POLICY carry_requests_update ON public.carry_requests
 ALTER POLICY carry_requests_delete_admin ON public.carry_requests
     USING (public.has_active_admin_session());
 
-ALTER POLICY carry_offers_select ON public.carry_offers
+ALTER POLICY carry_offers_select_parties ON public.carry_offers
     USING (
         carrier_id = auth.uid()
         OR EXISTS (SELECT 1 FROM public.carry_requests cr WHERE cr.id = carry_offers.request_id AND cr.requester_id = auth.uid())
         OR public.has_active_admin_session()
     );
 
-ALTER POLICY carry_offers_update ON public.carry_offers
+ALTER POLICY carry_offers_update_carrier ON public.carry_offers
     USING (carrier_id = auth.uid() OR public.has_active_admin_session())
     WITH CHECK (status = 'cancelled' OR public.has_active_admin_session());
 
