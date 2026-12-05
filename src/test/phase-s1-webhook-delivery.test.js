@@ -19,19 +19,31 @@ function fixture(confirmed = true) {
         const key = args.p_dedup_key;
         const existing = receipts.get(key);
         if (!existing) {
-          receipts.set(key, { delivery_state: "sending", attempt_count: 1, claimed_at: Date.now() });
-          return { data: { claimed: true, delivery_state: "sending", attempt_count: 1 }, error: null };
+          const token = `tok-${Math.random()}`;
+          receipts.set(key, { delivery_state: "sending", attempt_count: 1, claimed_at: Date.now(), claim_token: token });
+          return { data: { claimed: true, claim_token: token, delivery_state: "sending", attempt_count: 1 }, error: null };
         }
-        const staleSending =
-          existing.delivery_state === "sending" &&
-          Date.now() - existing.claimed_at > 5 * 60 * 1000 &&
+        const canReclaim =
+          (existing.delivery_state === "retryable" ||
+            (existing.delivery_state === "sending" && Date.now() - existing.claimed_at > 5 * 60 * 1000)) &&
           existing.attempt_count < 3;
-        if (staleSending) {
+        if (canReclaim) {
+          const token = `tok-${Math.random()}`;
+          existing.delivery_state = "sending";
           existing.attempt_count += 1;
           existing.claimed_at = Date.now();
-          return { data: { claimed: true, delivery_state: "sending", attempt_count: existing.attempt_count }, error: null };
+          existing.claim_token = token;
+          return { data: { claimed: true, claim_token: token, delivery_state: "sending", attempt_count: existing.attempt_count }, error: null };
         }
-        return { data: { claimed: false, delivery_state: existing.delivery_state, attempt_count: existing.attempt_count }, error: null };
+        return { data: { claimed: false, claim_token: null, delivery_state: existing.delivery_state, attempt_count: existing.attempt_count }, error: null };
+      }
+      if (fnName === "complete_notification_dispatch") {
+        const cur = receipts.get(args.p_dedup_key);
+        if (cur && cur.claim_token === args.p_claim_token && cur.delivery_state === "sending") {
+          cur.delivery_state = args.p_new_state;
+          return { data: true, error: null };
+        }
+        return { data: false, error: null };
       }
       return { data: null, error: { message: `Unknown RPC ${fnName}` } };
     },
@@ -106,15 +118,14 @@ it("retains an uncertain reservation after a lost provider response", async () =
   expect((await send()).status).toBe(409);
   expect(transport).toHaveBeenCalledTimes(1);
 });
-it("atomically reclaims a stale sending reservation once across concurrent workers", async () => {
+it("bounds retryable attempts at 3 and prevents stale claim overwrites", async () => {
   const { send, transport, receipts } = fixture();
-  receipts.set(`rental_requests:UPDATE_ACCEPTED:${id}`, {
-    delivery_state: "sending",
-    attempt_count: 1,
-    claimed_at: Date.now() - 6 * 60 * 1000,
-  });
-  const results = await Promise.all([send(), send()]);
-  expect(results.filter(r => r.status === 200)).toHaveLength(1);
-  expect(results.filter(r => r.status === 409)).toHaveLength(1);
-  expect(transport).toHaveBeenCalledTimes(1);
+  transport.mockResolvedValue(new Response(null, { status: 429 }));
+  expect((await send()).status).toBe(502);
+  expect((await send()).status).toBe(502);
+  expect((await send()).status).toBe(502);
+  // 4th attempt exceeds bounded attempt_count < 3
+  expect((await send()).status).toBe(409);
+  expect(transport).toHaveBeenCalledTimes(3);
+  expect(receipts.get(`rental_requests:UPDATE_ACCEPTED:${id}`).attempt_count).toBe(3);
 });

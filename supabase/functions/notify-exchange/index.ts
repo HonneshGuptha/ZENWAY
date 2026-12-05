@@ -255,6 +255,8 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Delivery pending reconciliation" }, 409);
     }
 
+    const claimToken = claim.claim_token as string;
+
     // 6. Query recipient profile & email server-side
     const { data: profile } = await supabase
       .from("profiles")
@@ -275,7 +277,11 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!recipientEmail) {
-      await supabase.from("notification_dispatch_log").delete().eq("dedup_key", dedupKey);
+      await supabase.rpc("complete_notification_dispatch", {
+        p_dedup_key: dedupKey,
+        p_claim_token: claimToken,
+        p_new_state: "rejected",
+      });
       console.error(
         `[notify-exchange] Recipient email unavailable for ${validated.tableName} (${validated.recordId})`
       );
