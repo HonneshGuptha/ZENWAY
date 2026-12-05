@@ -266,7 +266,7 @@ GRANT EXECUTE ON FUNCTION public.get_platform_statistics() TO authenticated, ser
 
 
 CREATE OR REPLACE FUNCTION public.promote_student_to_admin(p_user_email text)
-RETURNS text AS $$
+RETURNS boolean AS $$
 DECLARE
     v_target_id uuid;
 BEGIN
@@ -300,7 +300,7 @@ BEGIN
         jsonb_build_object('promoted_email', lower(trim(p_user_email)))
     );
 
-    RETURN 'Promoted ' || p_user_email || ' to admin.';
+    RETURN true;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, pg_temp;
 
