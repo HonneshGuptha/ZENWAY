@@ -405,22 +405,7 @@ export function AdminDashboardPage() {
         p_decision: "approved",
       })
 
-      if (error) {
-        await supabase
-          .from("student_verifications")
-          .update({
-            status: "approved",
-            reviewed_at: new Date().toISOString(),
-          })
-          .eq("id", record.id)
-
-        await supabase
-          .from("profiles")
-          .update({
-            verification_status: "verified",
-          })
-          .eq("id", record.user_id)
-      }
+      if (error) throw error
 
       toast.success(`ID verification approved for ${record.full_name}`)
       await fetchStats()
@@ -448,23 +433,7 @@ export function AdminDashboardPage() {
         p_reason: rejectReason.trim(),
       })
 
-      if (error) {
-        await supabase
-          .from("student_verifications")
-          .update({
-            status: "rejected",
-            rejection_reason: rejectReason.trim(),
-            reviewed_at: new Date().toISOString(),
-          })
-          .eq("id", rejectItem.id)
-
-        await supabase
-          .from("profiles")
-          .update({
-            verification_status: "unverified",
-          })
-          .eq("id", rejectItem.user_id)
-      }
+      if (error) throw error
 
       toast.success(`Verification rejected for ${rejectItem.full_name}`)
       setRejectItem(null)
@@ -525,16 +494,9 @@ export function AdminDashboardPage() {
       }
 
       // Execute secure server-side RPC with session verification
-      let { error } = await (supabase.rpc as any)("execute_presentation_clean_slate_reset", {
+      const { error } = await (supabase.rpc as any)("execute_presentation_clean_slate_reset", {
         p_confirmation_token: "RESET",
       })
-
-      if (error) {
-        const fallback = await (supabase.rpc as any)("clean_slate_demo_reset", {
-          p_confirmation_token: "RESET",
-        })
-        error = fallback.error
-      }
 
       if (error) {
         throw error

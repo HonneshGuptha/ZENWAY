@@ -181,3 +181,16 @@ describe("Phase S1 — Edge Function, Migration, and Deployment Hardening Invari
     expect(pkg.devDependencies.shadcn).toBeDefined();
   });
 });
+
+describe("S1 administrative RPC failures", () => {
+  it.each(["AdminUsersPage", "AdminDisputesPage"])("%s uses RPCs exclusively", (page) => {
+    const source = fs.readFileSync(path.join(ROOT, "src/pages/admin", page + ".tsx"), "utf8");
+    expect(source).not.toMatch(/\.from\(/);
+  });
+  it("keeps registration decisions and dashboard verification decisions inside their RPCs", () => {
+    const auth = fs.readFileSync(path.join(ROOT, "src/context/AuthContext.tsx"), "utf8");
+    expect(auth.slice(auth.indexOf("const approveRegistration"), auth.indexOf("const jwtClaims"))).not.toMatch(/\.from\(/);
+    const dashboard = fs.readFileSync(path.join(ROOT, "src/pages/admin/AdminDashboardPage.tsx"), "utf8");
+    expect(dashboard.slice(dashboard.indexOf("const handleApprove"), dashboard.indexOf("const handleUpdateKey"))).not.toMatch(/\.from\(/);
+  });
+});

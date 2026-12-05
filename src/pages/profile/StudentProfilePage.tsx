@@ -196,6 +196,10 @@ export function StudentProfilePage() {
     )
   }
 
+  if (!profile && !isLoading) {
+    return <div role="alert">Unable to load your profile. <button onClick={() => void refreshProfile()}>Retry</button></div>
+  }
+
   if (!profile) {
     return (
       <div className="min-h-[60vh] flex flex-col items-center justify-center space-y-3">
