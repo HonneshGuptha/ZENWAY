@@ -90,11 +90,14 @@ export function CampusMap({
     return () => {
       map.remove()
       mapInstanceRef.current = null
+      markersLayerRef.current = null
+      routePolylineRef.current = null
     }
   }, [initialLat, initialLng, zoom, interactive, onLocationSelect])
 
   // Update Markers & Route
   React.useEffect(() => {
+    let cancelled = false
     const map = mapInstanceRef.current
     const markersLayer = markersLayerRef.current
     if (!map || !markersLayer) return
@@ -142,8 +145,8 @@ export function CampusMap({
         destinationLocation.lat,
         destinationLocation.lng
       ).then((res) => {
+        if (cancelled || mapInstanceRef.current !== map) return
         setRouteInfo(res)
-        if (!map) return
 
         if (routePolylineRef.current) {
           routePolylineRef.current.remove()
@@ -161,6 +164,10 @@ export function CampusMap({
     } else if (selectedLocation) {
       map.setView([selectedLocation.lat, selectedLocation.lng], 15)
       setRouteInfo(null)
+    }
+
+    return () => {
+      cancelled = true
     }
   }, [selectedLocation, destinationLocation, showRoute])
 

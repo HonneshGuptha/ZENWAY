@@ -95,7 +95,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const { data: profileData, error: profileErr } = await supabase
           .from("profiles")
           .select(
-            "id, full_name, university_name, avatar_url, bio, role, verification_status, registration_status, registration_rejection_reason, registration_reviewed_at, registration_reviewed_by, upi_id, created_at, updated_at"
+            "id, full_name, university_name, avatar_url, bio, role, verification_status, registration_status, registration_rejection_reason, registration_reviewed_at, registration_reviewed_by, created_at, updated_at"
           )
           .eq("id", userId)
           .maybeSingle()
@@ -110,7 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
           if (!isUserAdmin && (regStatus === "pending" || regStatus === "rejected")) {
             console.warn("[Auth] Active session blocked due to registration status:", regStatus)
-            await supabase.auth.signOut()
+            await supabase.auth.signOut({ scope: "local" })
             setUser(null)
             setSession(null)
             setProfile(null)
@@ -119,16 +119,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             return
           }
 
-          // Fetch own phone number from secure view
+          // Fetch own phone number and upi_id from secure view
           let ownPhone: string | null = null
+          let ownUpi: string | null = null
           try {
             const { data: pubData } = await supabase
               .from("public_profiles")
-              .select("phone_number")
+              .select("phone_number, upi_id")
               .eq("id", userId)
               .maybeSingle()
             if (pubData?.phone_number) {
               ownPhone = pubData.phone_number
+            }
+            if ((pubData as any)?.upi_id) {
+              ownUpi = (pubData as any).upi_id
             }
           } catch {
             // Keep existing or null
@@ -139,6 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             ...(profileData as Profile),
             phone_number: ownPhone ?? (profileData as any).phone_number ?? null,
             phone: ownPhone ?? (profileData as any).phone ?? null,
+            upi_id: ownUpi ?? null,
           } as Profile)
 
           // If user is administrator, authoritatively verify active session on backend
@@ -319,7 +324,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const { data: prof, error: profErr } = await supabase
         .from("profiles")
         .select(
-          "id, full_name, university_name, avatar_url, bio, role, verification_status, registration_status, registration_rejection_reason, registration_reviewed_at, registration_reviewed_by, upi_id, created_at, updated_at"
+          "id, full_name, university_name, avatar_url, bio, role, verification_status, registration_status, registration_rejection_reason, registration_reviewed_at, registration_reviewed_by, created_at, updated_at"
         )
         .eq("id", data.user.id)
         .maybeSingle()
@@ -336,7 +341,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!isUserAdmin) {
           if (regStatus === "pending") {
             // Immediately sign out to invalidate session locally
-            await supabase.auth.signOut()
+            await supabase.auth.signOut({ scope: "local" })
             setUser(null)
             setSession(null)
             setProfile(null)
@@ -347,7 +352,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
           if (regStatus === "rejected") {
             // Immediately sign out to invalidate session locally
-            await supabase.auth.signOut()
+            await supabase.auth.signOut({ scope: "local" })
             setUser(null)
             setSession(null)
             setProfile(null)
