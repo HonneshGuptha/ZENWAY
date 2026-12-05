@@ -228,9 +228,15 @@ Deno.serve(async (req: Request) => {
 
     // 5. Idempotency / replay protection
     const dedupKey = buildNotificationDedupKey(validated);
+    const { data: intent, error: intentError } = await supabase
+      .from("notification_event_intents").select("recipient_id").eq("dedup_key", dedupKey).maybeSingle();
+    if (intentError) return jsonResponse({ error: "Event lookup unavailable" }, 503);
+    if (!intent || intent.recipient_id !== recipientId) return jsonResponse({ error: "Unconfirmed event" }, 409);
+
     const { error: dedupError } = await supabase
       .from("notification_dispatch_log")
       .insert({
+        delivery_state: "sending",
         dedup_key: dedupKey,
         table_name: validated.tableName,
         event_type: validated.eventType,
@@ -242,7 +248,10 @@ Deno.serve(async (req: Request) => {
         console.log(
           `[notify-exchange] Deduplicated ${validated.eventType} on ${validated.tableName} (${validated.recordId})`
         );
-        return jsonResponse({ success: true, deduplicated: true }, 200);
+        const { data: prior } = await supabase.from("notification_dispatch_log")
+          .select("delivery_state").eq("dedup_key", dedupKey).maybeSingle();
+        if (prior?.delivery_state === "sent") return jsonResponse({ success: true, deduplicated: true }, 200);
+        return jsonResponse({ error: "Delivery pending reconciliation" }, 409);
       }
       console.error("[notify-exchange] Failed to record dispatch dedup key:", dedupError.code);
       return jsonResponse({ error: "Notification dispatch guard failed" }, 500);
@@ -383,8 +392,8 @@ Deno.serve(async (req: Request) => {
         signal: AbortSignal.timeout(10000),
       });
     } catch (fetchErr: unknown) {
-      // Release dedup key on transient network/timeout failure so legitimate retries succeed
-      await supabase.from("notification_dispatch_log").delete().eq("dedup_key", dedupKey);
+      // A lost response can follow acceptance by the provider.
+      await supabase.from("notification_dispatch_log").update({ delivery_state: "unknown" }).eq("dedup_key", dedupKey);
       const errName = fetchErr instanceof Error ? fetchErr.name : "FetchError";
       console.error(
         `[notify-exchange] Brevo request exception (${errName}) for ${validated.eventType} on ${validated.tableName} (${validated.recordId})`
@@ -393,14 +402,21 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!brevoResponse.ok) {
-      if (brevoResponse.status === 429 || brevoResponse.status >= 500) {
+      if (brevoResponse.status === 429) {
         await supabase.from("notification_dispatch_log").delete().eq("dedup_key", dedupKey);
+      } else {
+        const state = brevoResponse.status >= 500 ? "unknown" : "rejected";
+        await supabase.from("notification_dispatch_log").update({ delivery_state: state }).eq("dedup_key", dedupKey);
       }
       console.error(
         `[notify-exchange] Brevo dispatch failed with status ${brevoResponse.status} for ${validated.eventType} on ${validated.tableName} (${validated.recordId})`
       );
       return jsonResponse({ error: "Email delivery failed" }, 502);
     }
+
+    const { error: receiptError } = await supabase.from("notification_dispatch_log")
+      .update({ delivery_state: "sent" }).eq("dedup_key", dedupKey);
+    if (receiptError) return jsonResponse({ error: "Delivery pending reconciliation" }, 503);
 
     console.log(
       `[notify-exchange] Dispatched ${validated.eventType} notification for ${validated.tableName} (${validated.recordId})`
