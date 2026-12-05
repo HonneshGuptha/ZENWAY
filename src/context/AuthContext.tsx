@@ -210,7 +210,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event, newSession) => {
+    } = supabase.auth.onAuthStateChange((event, newSession) => {
       if (!isMounted) return
 
       // Avoid duplicate fetch on initial hydration if already resolved
@@ -221,7 +221,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (newSession?.user) {
         setSession(newSession)
         setUser(newSession.user)
-        await fetchProfileAndVerification(newSession.user.id)
+        setIsLoading(true)
+        window.setTimeout(() => {
+          if (isMounted) void fetchProfileAndVerification(newSession.user.id).finally(() => {
+            if (isMounted) setIsLoading(false)
+          })
+        }, 0)
+        return
       } else {
         setSession(null)
         setUser(null)
@@ -510,22 +516,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         p_user_id: targetUserId,
       })
 
-      if (rpcErr) {
-        console.warn("[Auth] approve_registration RPC fallback to table update:", rpcErr)
-        const { error: updateErr } = await supabase
-          .from("profiles")
-          .update({
-            registration_status: "approved" as any,
-            registration_rejection_reason: null as any,
-            registration_reviewed_at: new Date().toISOString() as any,
-            registration_reviewed_by: user?.id as any,
-          })
-          .eq("id", targetUserId)
-
-        if (updateErr) throw updateErr
-      }
+      if (rpcErr) throw rpcErr
     },
-    [user]
+    []
   )
 
   // Administrative Action: Reject Registration
@@ -537,22 +530,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         p_rejection_reason: reason,
       })
 
-      if (rpcErr) {
-        console.warn("[Auth] reject_registration RPC fallback to table update:", rpcErr)
-        const { error: updateErr } = await supabase
-          .from("profiles")
-          .update({
-            registration_status: "rejected" as any,
-            registration_rejection_reason: reason as any,
-            registration_reviewed_at: new Date().toISOString() as any,
-            registration_reviewed_by: user?.id as any,
-          })
-          .eq("id", targetUserId)
-
-        if (updateErr) throw updateErr
-      }
+      if (rpcErr) throw rpcErr
     },
-    [user]
+    []
   )
 
   // Administrative Action: Query Registrations with User Details
@@ -566,23 +546,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       )
 
-      if (!rpcErr && rpcData) {
-        return rpcData as AdminRegistrationRecord[]
-      }
-
-      console.warn("[Auth] get_admin_registrations RPC fallback to table query:", rpcErr)
-      let query = supabase
-        .from("profiles")
-        .select(
-          "id, full_name, university_name, role, verification_status, registration_status, registration_rejection_reason, created_at, registration_reviewed_at, registration_reviewed_by"
-        )
-        .order("created_at", { ascending: false })
-      if (statusFilter) {
-        query = query.eq("registration_status" as any, statusFilter)
-      }
-      const { data, error } = await query
-      if (error) throw error
-      return (data || []) as unknown as AdminRegistrationRecord[]
+      if (rpcErr) throw rpcErr
+      return (rpcData ?? []) as AdminRegistrationRecord[]
     },
     []
   )

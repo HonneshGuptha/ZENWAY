@@ -66,67 +66,8 @@ export function AdminDisputesPage() {
 
       // 1. Attempt RPC get_admin_disputes
       const { data, error } = await (supabase.rpc as any)("get_admin_disputes")
-      if (!error && data) {
-        setDisputes(data as DisputeRecord[])
-        return
-      }
-
-      // 2. Direct table fallback
-      console.warn("[AdminDisputes] RPC fallback to table query:", error)
-      const { data: tableData, error: tableErr } = await supabase
-        .from("disputes" as any)
-        .select(`
-          id, transaction_type, transaction_id, reporter_id, respondent_id,
-          dispute_reason, dispute_details, status, resolution_notes, created_at, resolved_at,
-          reporter:profiles!disputes_reporter_id_fkey(full_name),
-          respondent:profiles!disputes_respondent_id_fkey(full_name)
-        `)
-        .order("created_at", { ascending: false })
-
-      if (tableErr) {
-        // 3. Audit log fallback for reports
-        const { data: auditData } = await supabase
-          .from("audit_logs")
-          .select("id, action, target_entity, target_id, details, created_at, actor_id")
-          .like("action", "%DISPUTE%")
-          .order("created_at", { ascending: false })
-          .limit(30)
-
-        const mapped: DisputeRecord[] = (auditData || []).map((a: any) => ({
-          id: a.id,
-          transaction_type: (a.target_entity as any) || "rent",
-          transaction_id: a.target_id,
-          reporter_id: a.actor_id,
-          reporter_name: "Campus Student",
-          respondent_id: a.details?.respondent_id || a.actor_id,
-          respondent_name: "Peer Member",
-          dispute_reason: a.details?.reason || a.action,
-          dispute_details: a.details?.details || "Audit logged dispute issue",
-          status: "open",
-          resolution_notes: null,
-          created_at: a.created_at,
-          resolved_at: null,
-        }))
-        setDisputes(mapped)
-        return
-      }
-
-      const formatted = (tableData || []).map((d: any) => ({
-        id: d.id,
-        transaction_type: d.transaction_type,
-        transaction_id: d.transaction_id,
-        reporter_id: d.reporter_id,
-        reporter_name: d.reporter?.full_name || "Reporting Student",
-        respondent_id: d.respondent_id,
-        respondent_name: d.respondent?.full_name || "Respondent Student",
-        dispute_reason: d.dispute_reason,
-        dispute_details: d.dispute_details,
-        status: d.status,
-        resolution_notes: d.resolution_notes,
-        created_at: d.created_at,
-        resolved_at: d.resolved_at,
-      }))
-      setDisputes(formatted)
+      if (error) throw error
+      setDisputes((data ?? []) as DisputeRecord[])
     } catch (err: any) {
       console.error("[AdminDisputes] Error fetching disputes:", err)
       toast.error(err.message || "Failed to load disputes.")
@@ -154,17 +95,7 @@ export function AdminDisputesPage() {
         p_notes: resolutionNotes.trim(),
       })
 
-      if (rpcErr) {
-        // Table update fallback
-        await supabase
-          .from("disputes" as any)
-          .update({
-            status: resolutionAction,
-            resolution_notes: resolutionNotes.trim(),
-            resolved_at: new Date().toISOString(),
-          } as any)
-          .eq("id", targetDispute.id)
-      }
+      if (rpcErr) throw rpcErr
 
       toast.success(`Dispute marked as ${resolutionAction}. Decision logged in audit trails.`)
       setTargetDispute(null)

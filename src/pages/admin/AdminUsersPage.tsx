@@ -54,25 +54,8 @@ export function AdminUsersPage() {
     try {
       setIsLoading(true)
       const { data, error } = await (supabase.rpc as any)("get_admin_users")
-      if (!error && data) {
-        setUsers((data || []) as AdminUserRecord[])
-        return
-      }
-
-      console.warn("[AdminUsers] get_admin_users RPC fallback to profiles query:", error)
-      const { data: profs, error: profErr } = await supabase
-        .from("profiles")
-        .select("id, full_name, university_name, role, verification_status, registration_status, created_at, updated_at")
-        .order("created_at", { ascending: false })
-
-      if (profErr) throw profErr
-
-      setUsers(
-        (profs || []).map((p: any) => ({
-          ...p,
-          email: "Enrolled Campus User",
-        }))
-      )
+      if (error) throw error
+      setUsers((data ?? []) as AdminUserRecord[])
     } catch (err: any) {
       console.error("[AdminUsers] Error loading user directory:", err)
       toast.error(err.message || "Failed to load user directory.")
@@ -102,18 +85,7 @@ export function AdminUsersPage() {
         p_reason: isSuspending ? suspendReason.trim() : null,
       })
 
-      if (error) {
-        console.warn("[AdminUsers] toggle_user_suspension RPC fallback to direct update:", error)
-        const nextStatus = isSuspending ? "suspended" : "verified"
-        const { error: updErr } = await supabase
-          .from("profiles")
-          .update({
-            verification_status: nextStatus as any,
-          })
-          .eq("id", suspendTarget.id)
-
-        if (updErr) throw updErr
-      }
+      if (error) throw error
 
       toast.success(
         isSuspending
