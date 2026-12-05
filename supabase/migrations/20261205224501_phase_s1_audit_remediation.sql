@@ -107,11 +107,11 @@ GRANT EXECUTE ON FUNCTION public.provision_admin_access_key(text) TO service_rol
 ALTER POLICY renter_dl_select_owner_admin ON public.renter_driving_licences
     USING (user_id = auth.uid() OR public.has_active_admin_session());
 
-ALTER POLICY renter_dl_update_admin ON public.renter_driving_licences
+ALTER POLICY renter_dl_admin_write ON public.renter_driving_licences
     USING (public.has_active_admin_session())
     WITH CHECK (public.has_active_admin_session());
 
-ALTER POLICY verification_audit_select_admin_or_subject ON public.verification_audit_logs
+ALTER POLICY val_select_owner_admin ON public.verification_audit_logs
     USING (public.has_active_admin_session() OR subject_user_id = auth.uid());
 
 ALTER POLICY audit_logs_select_admin ON public.audit_logs
@@ -214,8 +214,8 @@ ALTER POLICY carry_offers_delete_admin ON public.carry_offers
 ALTER POLICY reviews_delete_admin ON public.reviews
     USING (public.has_active_admin_session());
 
-ALTER POLICY notifications_delete_admin ON public.notifications
-    USING (public.has_active_admin_session());
+ALTER POLICY notifications_delete_recipient ON public.notifications
+    USING (user_id = auth.uid() OR public.has_active_admin_session());
 
 
 CREATE OR REPLACE FUNCTION public.get_platform_statistics()
