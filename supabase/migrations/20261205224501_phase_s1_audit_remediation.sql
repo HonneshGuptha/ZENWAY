@@ -334,27 +334,27 @@ SELECT
     p.verification_status,
     p.created_at,
     CASE
-        WHEN auth.uid() = p.id THEN p.phone_number
-        WHEN public.has_active_admin_session() THEN p.phone_number
+        WHEN auth.uid() = p.id THEN COALESCE(p.phone, p.phone_number)
+        WHEN public.has_active_admin_session() THEN COALESCE(p.phone, p.phone_number)
         WHEN EXISTS (
             SELECT 1 FROM public.rental_requests rr
             WHERE ((rr.renter_id = auth.uid() AND rr.owner_id = p.id)
                 OR (rr.owner_id = auth.uid() AND rr.renter_id = p.id))
               AND rr.status IN ('accepted', 'active')
-        ) THEN p.phone_number
+        ) THEN COALESCE(p.phone, p.phone_number)
         WHEN EXISTS (
             SELECT 1 FROM public.ride_requests rq
             JOIN public.rides r ON r.id = rq.ride_id
             WHERE ((rq.passenger_id = auth.uid() AND r.driver_id = p.id)
                 OR (r.driver_id = auth.uid() AND rq.passenger_id = p.id))
               AND rq.status = 'accepted'
-        ) THEN p.phone_number
+        ) THEN COALESCE(p.phone, p.phone_number)
         WHEN EXISTS (
             SELECT 1 FROM public.carry_requests cr
             WHERE ((cr.requester_id = auth.uid() AND cr.assigned_carrier_id = p.id)
                 OR (cr.assigned_carrier_id = auth.uid() AND cr.requester_id = p.id))
               AND cr.status IN ('accepted', 'in_transit')
-        ) THEN p.phone_number
+        ) THEN COALESCE(p.phone, p.phone_number)
         ELSE NULL
     END AS phone_number,
     CASE
@@ -371,7 +371,7 @@ SELECT
             JOIN public.rides r ON r.id = rq.ride_id
             WHERE ((rq.passenger_id = auth.uid() AND r.driver_id = p.id)
                 OR (r.driver_id = auth.uid() AND rq.passenger_id = p.id))
-              AND rq.status IN ('accepted', 'completed')
+              AND (rq.status = 'accepted' OR r.status = 'completed')
         ) THEN p.upi_id
         WHEN EXISTS (
             SELECT 1 FROM public.carry_requests cr
@@ -380,7 +380,31 @@ SELECT
               AND cr.status IN ('accepted', 'in_transit', 'delivered')
         ) THEN p.upi_id
         ELSE NULL
-    END AS upi_id
+    END AS upi_id,
+    CASE
+        WHEN auth.uid() = p.id THEN COALESCE(p.phone, p.phone_number)
+        WHEN public.has_active_admin_session() THEN COALESCE(p.phone, p.phone_number)
+        WHEN EXISTS (
+            SELECT 1 FROM public.rental_requests rr
+            WHERE ((rr.renter_id = auth.uid() AND rr.owner_id = p.id)
+                OR (rr.owner_id = auth.uid() AND rr.renter_id = p.id))
+              AND rr.status IN ('accepted', 'active')
+        ) THEN COALESCE(p.phone, p.phone_number)
+        WHEN EXISTS (
+            SELECT 1 FROM public.ride_requests rq
+            JOIN public.rides r ON r.id = rq.ride_id
+            WHERE ((rq.passenger_id = auth.uid() AND r.driver_id = p.id)
+                OR (r.driver_id = auth.uid() AND rq.passenger_id = p.id))
+              AND rq.status = 'accepted'
+        ) THEN COALESCE(p.phone, p.phone_number)
+        WHEN EXISTS (
+            SELECT 1 FROM public.carry_requests cr
+            WHERE ((cr.requester_id = auth.uid() AND cr.assigned_carrier_id = p.id)
+                OR (cr.assigned_carrier_id = auth.uid() AND cr.requester_id = p.id))
+              AND cr.status IN ('accepted', 'in_transit')
+        ) THEN COALESCE(p.phone, p.phone_number)
+        ELSE NULL
+    END AS phone
 FROM public.profiles p;
 
 GRANT SELECT ON public.public_profiles TO authenticated, anon;
