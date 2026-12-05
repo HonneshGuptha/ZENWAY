@@ -17,6 +17,7 @@
 | **BQA-08** | Pending-registration login block | Synthetic pending student | Pending student is rejected with `REGISTRATION_PENDING` and signed out | Rejected with `REGISTRATION_PENDING` and signed out (minor UX note: `/login` form reset without visible banner) | **PASS (UX note)** |
 | **BQA-09** | Positive Admin Portal & Dual-Session Admin Browser Flow | Authorized Admin | Admin login + `TEST_ADMIN_KEY` unlocks portal; second session isolated | Blocked in browser: `TEST_ADMIN_PASS` & `TEST_ADMIN_KEY` are empty in `.env.test.local`/`.env.test.example` (covered at DB/RPC layer by `staging_lockout_verify.mjs` 4/4 PASS) | **BLOCKED (Missing Admin Credentials)** |
 
-## 2. Minor Console / Network Observations (Non-Security)
-- **1 Console Error on Route Transition:** `Uncaught (in promise) TypeError: Cannot read properties of undefined (reading 'appendChild')` observed once when closing `/ride` `Carpool Route Visualization` map modal and navigating to `/carry` (async Leaflet DOM mount after modal unmount).
-- **Sign-out Redirect Abort:** `POST .../auth/v1/logout?scope=global` returned `HTTP 204` with a duplicate/in-flight `net::ERR_ABORTED` during immediate redirect to `/`.
+## 2. Final Regression & Fixed Defects
+- **Leaflet `appendChild` Route-Transition Defect (FIXED & VERIFIED):** Added async cancellation guard in `CampusMap.tsx` (`calculateRoute(...).then(...)`) and cleanup of `markersLayerRef`/`routePolylineRef`. Retested `/ride` map open -> close -> `/carry` map open: **0** `appendChild` errors, **0** CSP violations.
+- **Profile `upi_id` Hydration after `REVOKE SELECT(upi_id)` (FIXED & VERIFIED):** Updated `AuthContext.tsx` to read `upi_id` from `public_profiles` instead of `profiles`; `/profile` loaded with **0** `profiles` / `public_profiles` HTTP errors.
+- **Sign-Out Transition Observation:** One `logout?scope=global` `net::ERR_ABORTED` + `401` on in-flight `carry_requests` fetch occurred during immediate redirect from `/carry` to `/`.
