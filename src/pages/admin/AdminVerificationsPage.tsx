@@ -281,21 +281,7 @@ export function AdminVerificationsPage() {
   const fetchVehicles = React.useCallback(async () => {
     try {
       setIsLoading(true)
-      const { data, error } = await supabase
-        .from("vehicles")
-        .select(`
-          id, owner_id, title, type, ev_speed_class, ev_exemption_verified,
-          transmission_type, registration_number, is_registered_owner,
-          rc_document_path, rc_status, insurance_policy_number,
-          insurance_document_path, insurance_expiry_date, insurance_use_type,
-          insurance_suitability_status, insurance_status, puc_exempt,
-          puc_document_path, puc_expiry_date, puc_status,
-          authorization_document_path, authorization_status,
-          document_verification_status, grandfather_expires_at,
-          document_rejection_reason, verified_at,
-          owner:profiles!vehicles_owner_id_fkey(id, full_name, university_name)
-        `)
-        .order("created_at", { ascending: false })
+      const { data, error } = await (supabase.rpc as any)("get_admin_vehicle_verifications")
 
       if (error) throw error
       setVehicles((data as unknown as VehicleRecord[]) || [])

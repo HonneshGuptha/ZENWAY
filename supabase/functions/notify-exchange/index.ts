@@ -233,51 +233,26 @@ Deno.serve(async (req: Request) => {
     if (intentError) return jsonResponse({ error: "Event lookup unavailable" }, 503);
     if (!intent || intent.recipient_id !== recipientId) return jsonResponse({ error: "Unconfirmed event" }, 409);
 
-    const { error: dedupError } = await supabase
-      .from("notification_dispatch_log")
-      .insert({
-        delivery_state: "sending",
-        dedup_key: dedupKey,
-        table_name: validated.tableName,
-        event_type: validated.eventType,
-        record_id: validated.recordId,
-      });
+    const { data: claim, error: claimError } = await supabase.rpc("claim_notification_dispatch", {
+      p_dedup_key: dedupKey,
+      p_table_name: validated.tableName,
+      p_event_type: validated.eventType,
+      p_record_id: validated.recordId,
+    });
 
-    if (dedupError) {
-      if (dedupError.code === "23505") {
-        console.log(
-          `[notify-exchange] Deduplicated ${validated.eventType} on ${validated.tableName} (${validated.recordId})`
-        );
-        const { data: prior } = await supabase.from("notification_dispatch_log")
-          .select("delivery_state, created_at").eq("dedup_key", dedupKey).maybeSingle();
-        if (prior?.delivery_state === "sent") return jsonResponse({ success: true, deduplicated: true }, 200);
-        const isStaleSending =
-          prior?.delivery_state === "sending" &&
-          typeof prior.created_at === "string" &&
-          Date.now() - Date.parse(prior.created_at) > 5 * 60 * 1000;
-        if (isStaleSending) {
-          await supabase
-            .from("notification_dispatch_log")
-            .delete()
-            .eq("dedup_key", dedupKey)
-            .eq("delivery_state", "sending");
-          const { error: reclaimErr } = await supabase
-            .from("notification_dispatch_log")
-            .insert({
-              delivery_state: "sending",
-              dedup_key: dedupKey,
-              table_name: validated.tableName,
-              event_type: validated.eventType,
-              record_id: validated.recordId,
-            });
-          if (reclaimErr) return jsonResponse({ error: "Delivery pending reconciliation" }, 409);
-        } else {
-          return jsonResponse({ error: "Delivery pending reconciliation" }, 409);
-        }
-      } else {
-        console.error("[notify-exchange] Failed to record dispatch dedup key:", dedupError.code);
-        return jsonResponse({ error: "Notification dispatch guard failed" }, 500);
+    if (claimError || !claim) {
+      console.error("[notify-exchange] Failed to claim dispatch reservation:", claimError?.code);
+      return jsonResponse({ error: "Notification dispatch guard failed" }, 500);
+    }
+
+    if (!claim.claimed) {
+      console.log(
+        `[notify-exchange] Deduplicated ${validated.eventType} on ${validated.tableName} (${validated.recordId})`
+      );
+      if (claim.delivery_state === "sent") {
+        return jsonResponse({ success: true, deduplicated: true }, 200);
       }
+      return jsonResponse({ error: "Delivery pending reconciliation" }, 409);
     }
 
     // 6. Query recipient profile & email server-side
