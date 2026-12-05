@@ -397,7 +397,11 @@ Deno.serve(async (req: Request) => {
       });
     } catch (fetchErr: unknown) {
       // A lost response can follow acceptance by the provider.
-      await supabase.from("notification_dispatch_log").update({ delivery_state: "unknown" }).eq("dedup_key", dedupKey);
+      await supabase.rpc("complete_notification_dispatch", {
+        p_dedup_key: dedupKey,
+        p_claim_token: claimToken,
+        p_new_state: "unknown",
+      });
       const errName = fetchErr instanceof Error ? fetchErr.name : "FetchError";
       console.error(
         `[notify-exchange] Brevo request exception (${errName}) for ${validated.eventType} on ${validated.tableName} (${validated.recordId})`
@@ -406,20 +410,28 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!brevoResponse.ok) {
-      if (brevoResponse.status === 429) {
-        await supabase.from("notification_dispatch_log").delete().eq("dedup_key", dedupKey);
-      } else {
-        const state = brevoResponse.status >= 500 ? "unknown" : "rejected";
-        await supabase.from("notification_dispatch_log").update({ delivery_state: state }).eq("dedup_key", dedupKey);
-      }
+      const state =
+        brevoResponse.status === 429
+          ? "retryable"
+          : brevoResponse.status >= 500
+            ? "unknown"
+            : "rejected";
+      await supabase.rpc("complete_notification_dispatch", {
+        p_dedup_key: dedupKey,
+        p_claim_token: claimToken,
+        p_new_state: state,
+      });
       console.error(
         `[notify-exchange] Brevo dispatch failed with status ${brevoResponse.status} for ${validated.eventType} on ${validated.tableName} (${validated.recordId})`
       );
       return jsonResponse({ error: "Email delivery failed" }, 502);
     }
 
-    const { error: receiptError } = await supabase.from("notification_dispatch_log")
-      .update({ delivery_state: "sent" }).eq("dedup_key", dedupKey);
+    const { error: receiptError } = await supabase.rpc("complete_notification_dispatch", {
+      p_dedup_key: dedupKey,
+      p_claim_token: claimToken,
+      p_new_state: "sent",
+    });
     if (receiptError) return jsonResponse({ error: "Delivery pending reconciliation" }, 503);
 
     console.log(
