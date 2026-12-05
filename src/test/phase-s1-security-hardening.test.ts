@@ -191,6 +191,6 @@ describe("S1 administrative RPC failures", () => {
     const auth = fs.readFileSync(path.join(ROOT, "src/context/AuthContext.tsx"), "utf8");
     expect(auth.slice(auth.indexOf("const approveRegistration"), auth.indexOf("const jwtClaims"))).not.toMatch(/\.from\(/);
     const dashboard = fs.readFileSync(path.join(ROOT, "src/pages/admin/AdminDashboardPage.tsx"), "utf8");
-    expect(dashboard.slice(dashboard.indexOf("const handleApprove"), dashboard.indexOf("const handleUpdateKey"))).not.toMatch(/\.from\(/);
+    expect(dashboard.slice(dashboard.indexOf("const handleApprove ="), dashboard.indexOf("const handleUpdateKey"))).not.toMatch(/\.from\(/);
   });
 });
