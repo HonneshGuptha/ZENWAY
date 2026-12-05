@@ -76,10 +76,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = React.useState<string | null>(null)
   // Admin verification is verified against the database session, never trusted from localStorage
   const [adminAccessKeyVerified, setAdminAccessKeyVerified] = React.useState<boolean>(false)
+  const currentSubject = React.useRef<string | null>(null)
+  const profileGeneration = React.useRef(0)
   const inFlightFetchRef = React.useRef<Map<string, Promise<void>>>(new Map())
 
   // Fetch student profile and latest verification submission with deduplication
   const fetchProfileAndVerification = React.useCallback(async (userId: string) => {
+    if (currentSubject.current !== userId) return
+    const generation = profileGeneration.current
+    const isCurrent = () => generation === profileGeneration.current
     if (inFlightFetchRef.current.has(userId)) {
       return inFlightFetchRef.current.get(userId)!
     }
@@ -95,6 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           .eq("id", userId)
           .maybeSingle()
 
+        if (!isCurrent()) return
         if (profileErr) {
           console.error("[Auth] Error fetching profile:", profileErr)
         } else if (profileData) {
@@ -128,6 +134,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             // Keep existing or null
           }
 
+          if (!isCurrent()) return
           setProfile({
             ...(profileData as Profile),
             phone_number: ownPhone ?? (profileData as any).phone_number ?? null,
@@ -138,6 +145,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (isUserAdmin) {
             try {
               const { data: hasSession } = await (supabase.rpc as any)("check_admin_session")
+              if (!isCurrent()) return
               setAdminAccessKeyVerified(hasSession === true)
             } catch {
               setAdminAccessKeyVerified(false)
@@ -156,6 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           .limit(1)
           .maybeSingle()
 
+        if (!isCurrent()) return
         if (verErr) {
           console.error("[Auth] Error fetching verification:", verErr)
         } else {
@@ -164,7 +173,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         console.error("[Auth] Exception loading user data:", err)
       } finally {
-        inFlightFetchRef.current.delete(userId)
+        if (isCurrent()) inFlightFetchRef.current.delete(userId)
       }
     })()
 
@@ -176,70 +185,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     let isMounted = true
 
-    const initAuth = async () => {
-      try {
-        const { data, error: sessionErr } = await supabase.auth.getSession()
-        if (sessionErr) throw sessionErr
-
-        if (isMounted) {
-          if (data.session?.user) {
-            setSession(data.session)
-            setUser(data.session.user)
-            await fetchProfileAndVerification(data.session.user.id)
-          } else {
-            setSession(null)
-            setUser(null)
-            setProfile(null)
-            setLatestVerification(null)
-            setAdminAccessKeyVerified(false)
-          }
-        }
-      } catch (err) {
-        if (isMounted) {
-          console.error("[Auth] Session restoration error:", err)
-          setError(err instanceof Error ? err.message : "Failed to restore session")
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoading(false)
-        }
-      }
-    }
-
-    initAuth()
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, newSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => {
       if (!isMounted) return
-
-      // Avoid duplicate fetch on initial hydration if already resolved
-      if (event === "INITIAL_SESSION") {
-        return
-      }
-
-      if (newSession?.user) {
-        setSession(newSession)
-        setUser(newSession.user)
-        setIsLoading(true)
-        window.setTimeout(() => {
-          if (isMounted) void fetchProfileAndVerification(newSession.user.id).finally(() => {
-            if (isMounted) setIsLoading(false)
-          })
-        }, 0)
-        return
-      } else {
-        setSession(null)
-        setUser(null)
+      const subject = next?.user.id ?? null
+      if (currentSubject.current !== subject) {
+        currentSubject.current = subject
+        profileGeneration.current++
+        inFlightFetchRef.current.clear()
         setProfile(null)
         setLatestVerification(null)
         setAdminAccessKeyVerified(false)
       }
-      setIsLoading(false)
+      setSession(next)
+      setUser(next?.user ?? null)
+      if (!subject) {
+        setIsLoading(false)
+        return
+      }
+      const generation = profileGeneration.current
+      setIsLoading(true)
+      // Return from Auth's callback before the data client requests its token.
+      window.setTimeout(() => {
+        if (!isMounted || generation !== profileGeneration.current) return
+        void fetchProfileAndVerification(subject).finally(() => {
+          if (isMounted && generation === profileGeneration.current) setIsLoading(false)
+        })
+      }, 0)
     })
 
     return () => {
       isMounted = false
+      profileGeneration.current++
+      inFlightFetchRef.current.clear()
       subscription.unsubscribe()
     }
   }, [fetchProfileAndVerification])
