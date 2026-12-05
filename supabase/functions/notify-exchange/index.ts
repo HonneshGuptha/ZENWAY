@@ -249,12 +249,35 @@ Deno.serve(async (req: Request) => {
           `[notify-exchange] Deduplicated ${validated.eventType} on ${validated.tableName} (${validated.recordId})`
         );
         const { data: prior } = await supabase.from("notification_dispatch_log")
-          .select("delivery_state").eq("dedup_key", dedupKey).maybeSingle();
+          .select("delivery_state, created_at").eq("dedup_key", dedupKey).maybeSingle();
         if (prior?.delivery_state === "sent") return jsonResponse({ success: true, deduplicated: true }, 200);
-        return jsonResponse({ error: "Delivery pending reconciliation" }, 409);
+        const isStaleSending =
+          prior?.delivery_state === "sending" &&
+          typeof prior.created_at === "string" &&
+          Date.now() - Date.parse(prior.created_at) > 5 * 60 * 1000;
+        if (isStaleSending) {
+          await supabase
+            .from("notification_dispatch_log")
+            .delete()
+            .eq("dedup_key", dedupKey)
+            .eq("delivery_state", "sending");
+          const { error: reclaimErr } = await supabase
+            .from("notification_dispatch_log")
+            .insert({
+              delivery_state: "sending",
+              dedup_key: dedupKey,
+              table_name: validated.tableName,
+              event_type: validated.eventType,
+              record_id: validated.recordId,
+            });
+          if (reclaimErr) return jsonResponse({ error: "Delivery pending reconciliation" }, 409);
+        } else {
+          return jsonResponse({ error: "Delivery pending reconciliation" }, 409);
+        }
+      } else {
+        console.error("[notify-exchange] Failed to record dispatch dedup key:", dedupError.code);
+        return jsonResponse({ error: "Notification dispatch guard failed" }, 500);
       }
-      console.error("[notify-exchange] Failed to record dispatch dedup key:", dedupError.code);
-      return jsonResponse({ error: "Notification dispatch guard failed" }, 500);
     }
 
     // 6. Query recipient profile & email server-side
