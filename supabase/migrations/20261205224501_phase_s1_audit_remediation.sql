@@ -150,6 +150,9 @@ ALTER POLICY rental_requests_update_lifecycle ON public.rental_requests
         OR public.has_active_admin_session()
     );
 
+ALTER POLICY rental_requests_insert_admin ON public.rental_requests
+    WITH CHECK (public.has_active_admin_session());
+
 ALTER POLICY rental_requests_delete_admin ON public.rental_requests
     USING (public.has_active_admin_session());
 
@@ -173,9 +176,25 @@ ALTER POLICY ride_requests_select_parties ON public.ride_requests
         OR public.has_active_admin_session()
     );
 
-ALTER POLICY ride_requests_update_passenger_cancel ON public.ride_requests
-    USING (passenger_id = auth.uid() OR public.has_active_admin_session())
-    WITH CHECK (status = 'cancelled' OR public.has_active_admin_session());
+ALTER POLICY ride_requests_update_parties ON public.ride_requests
+    USING (
+        passenger_id = auth.uid()
+        OR EXISTS (
+            SELECT 1 FROM public.rides
+            WHERE rides.id = ride_requests.ride_id
+              AND rides.driver_id = auth.uid()
+        )
+        OR public.has_active_admin_session()
+    )
+    WITH CHECK (
+        (status = 'cancelled' AND passenger_id = auth.uid())
+        OR (status = 'rejected' AND EXISTS (
+            SELECT 1 FROM public.rides
+            WHERE rides.id = ride_requests.ride_id
+              AND rides.driver_id = auth.uid()
+        ))
+        OR public.has_active_admin_session()
+    );
 
 ALTER POLICY ride_requests_delete_admin ON public.ride_requests
     USING (public.has_active_admin_session());
