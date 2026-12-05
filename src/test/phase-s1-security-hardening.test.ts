@@ -133,7 +133,8 @@ describe("Phase S1 — Edge Function, Migration, and Deployment Hardening Invari
     expect(edgeFn).toContain("x-zenway-webhook-secret");
     expect(edgeFn).toContain("timingSafeEqual");
     expect(edgeFn).toContain("resolveAuthoritativeRecipient");
-    expect(edgeFn).toContain("notification_dispatch_log");
+    expect(edgeFn).toContain("claim_notification_dispatch");
+    expect(edgeFn).toContain("complete_notification_dispatch");
     expect(edgeFn).not.toContain("https://zenway.in");
     expect(edgeFn).not.toMatch(/console\.(log|error|warn)\([^;]*JSON\.stringify/);
     expect(edgeFn).not.toMatch(/console\.(log|error|warn)\([^;]*recipientEmail/);
