@@ -86,11 +86,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const fetchPromise = (async () => {
       try {
-        // 1. Fetch Profile with explicit permitted columns (excludes phone_number to satisfy privacy restrictions)
+        // 1. Fetch Profile with explicit permitted columns (excludes phone_number, email, and upi_id to satisfy privacy restrictions)
         const { data: profileData, error: profileErr } = await supabase
           .from("profiles")
           .select(
-            "id, full_name, university_name, avatar_url, bio, role, verification_status, registration_status, registration_rejection_reason, registration_reviewed_at, registration_reviewed_by, upi_id, created_at, updated_at"
+            "id, full_name, university_name, avatar_url, bio, role, verification_status, registration_status, registration_rejection_reason, registration_reviewed_at, registration_reviewed_by, created_at, updated_at"
           )
           .eq("id", userId)
           .maybeSingle()
@@ -113,16 +113,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             return
           }
 
-          // Fetch own phone number from secure view
+          // Fetch own phone number and upi_id from secure view
           let ownPhone: string | null = null
+          let ownUpiId: string | null = null
           try {
             const { data: pubData } = await supabase
               .from("public_profiles")
-              .select("phone_number")
+              .select("phone_number, upi_id")
               .eq("id", userId)
               .maybeSingle()
             if (pubData?.phone_number) {
               ownPhone = pubData.phone_number
+            }
+            if (pubData?.upi_id) {
+              ownUpiId = pubData.upi_id
             }
           } catch {
             // Keep existing or null
@@ -132,6 +136,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             ...(profileData as Profile),
             phone_number: ownPhone ?? (profileData as any).phone_number ?? null,
             phone: ownPhone ?? (profileData as any).phone ?? null,
+            upi_id: ownUpiId ?? null,
           } as Profile)
 
           // If user is administrator, authoritatively verify active session on backend
@@ -336,7 +341,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const { data: prof, error: profErr } = await supabase
         .from("profiles")
         .select(
-          "id, full_name, university_name, avatar_url, bio, role, verification_status, registration_status, registration_rejection_reason, registration_reviewed_at, registration_reviewed_by, upi_id, created_at, updated_at"
+          "id, full_name, university_name, avatar_url, bio, role, verification_status, registration_status, registration_rejection_reason, registration_reviewed_at, registration_reviewed_by, created_at, updated_at"
         )
         .eq("id", data.user.id)
         .maybeSingle()

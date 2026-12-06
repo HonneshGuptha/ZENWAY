@@ -74,9 +74,9 @@ export function StudentPublicProfileModal({
       try {
         setIsLoading(true)
 
-        // 1. Fetch Student Profile
+        // 1. Fetch Student Profile via privacy-gated public_profiles view
         const { data: profData, error: profErr } = await supabase
-          .from("profiles")
+          .from("public_profiles")
           .select("id, full_name, university_name, bio, avatar_url, verification_status, created_at, phone_number")
           .eq("id", studentId)
           .maybeSingle()

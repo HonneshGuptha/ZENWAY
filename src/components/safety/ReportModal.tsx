@@ -56,18 +56,13 @@ export function ReportModal({
 
     try {
       setIsSubmitting(true)
-      // Log report to audit_logs
-      const { error } = await supabase.from("audit_logs").insert({
-        actor_id: user.id,
-        action: `USER_REPORT_${targetType.toUpperCase()}`,
-        target_entity: targetType,
-        target_id: targetId,
-        details: {
-          category: reasonCategory,
-          explanation: details.trim(),
-          target_title: targetTitle || null,
-          reported_at: new Date().toISOString(),
-        },
+      // Log safety report via authorized server-side RPC
+      const { error } = await (supabase.rpc as any)("submit_safety_report", {
+        p_target_type: targetType,
+        p_target_id: targetId,
+        p_category: reasonCategory,
+        p_explanation: details.trim(),
+        p_target_title: targetTitle || null,
       })
 
       if (error) throw error
