@@ -124,7 +124,7 @@ describe("ZENWAY P0 — Emergency Production Containment", () => {
     expect(escapeHtml('<script>alert("x")</script>')).toBe(
       "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;"
     );
-    expect(validateAppUrl("https://zenway.in/foo")).toBe("https://zenway.in");
-    expect(validateAppUrl("javascript:alert(1)")).toBe("https://zenway.in");
+    expect(validateAppUrl("https://zenway.runs-on.dev/foo")).toBe("https://zenway.runs-on.dev");
+    expect(validateAppUrl("javascript:alert(1)")).toBe("https://zenway.runs-on.dev");
   });
 });

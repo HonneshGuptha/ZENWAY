@@ -25,7 +25,7 @@ export function escapeHtml(input: unknown): string {
 }
 
 export function validateAppUrl(rawUrl: string | undefined): string {
-  const fallback = "https://zenway.in";
+  const fallback = "https://zenway.runs-on.dev";
   if (!rawUrl || !rawUrl.trim()) return fallback;
 
   try {
