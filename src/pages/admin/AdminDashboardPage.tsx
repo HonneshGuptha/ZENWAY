@@ -154,17 +154,17 @@ export function AdminDashboardPage() {
       const [rentalsRes, ridesRes, carriesRes] = await Promise.allSettled([
         supabase
           .from("rental_requests")
-          .select("id, status, created_at, vehicles(model, vehicle_type)")
+          .select("id, status, created_at, vehicles(title)")
           .order("created_at", { ascending: false })
           .limit(3),
         supabase
           .from("rides")
-          .select("id, status, created_at, origin, destination")
+          .select("id, status, created_at, origin_name, destination_name")
           .order("created_at", { ascending: false })
           .limit(3),
         supabase
           .from("carry_requests")
-          .select("id, status, created_at, item_description, pickup_location, dropoff_location")
+          .select("id, status, created_at, item_title, pickup_location, delivery_location")
           .order("created_at", { ascending: false })
           .limit(3),
       ])
@@ -176,7 +176,7 @@ export function AdminDashboardPage() {
           list.push({
             id: r.id,
             type: "RENTAL",
-            title: r.vehicles?.model || "Vehicle Rental",
+            title: r.vehicles?.title || "Vehicle Rental",
             subtitle: `Status: ${String(r.status).toUpperCase()}`,
             status: r.status,
             created_at: r.created_at,
@@ -202,8 +202,8 @@ export function AdminDashboardPage() {
           list.push({
             id: c.id,
             type: "CARRY",
-            title: c.item_description || "Package Transport",
-            subtitle: `${c.pickup_location} → ${c.dropoff_location}`,
+            title: c.item_title || "Package Transport",
+            subtitle: `${c.pickup_location} → ${c.delivery_location}`,
             status: c.status,
             created_at: c.created_at,
           })
