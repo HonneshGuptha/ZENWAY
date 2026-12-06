@@ -21,3 +21,8 @@
 - **Leaflet `appendChild` Route-Transition Defect (FIXED & VERIFIED):** Added async cancellation guard in `CampusMap.tsx` (`calculateRoute(...).then(...)`) and cleanup of `markersLayerRef`/`routePolylineRef`. Retested `/ride` map open -> close -> `/carry` map open: **0** `appendChild` errors, **0** CSP violations.
 - **Profile `upi_id` Hydration after `REVOKE SELECT(upi_id)` (FIXED & VERIFIED):** Updated `AuthContext.tsx` to read `upi_id` from `public_profiles` instead of `profiles`; `/profile` loaded with **0** `profiles` / `public_profiles` HTTP errors.
 - **Sign-Out Transition Observation:** One `logout?scope=global` `net::ERR_ABORTED` + `401` on in-flight `carry_requests` fetch occurred during immediate redirect from `/carry` to `/`.
+
+
+## December 6 follow-up
+
+The three HTTP 400 responses recorded in BQA-09 came from nonexistent exchange columns. The dashboard now reads vehicle title, ride origin and destination names, and carry item title and delivery location. Staging returned three rows and HTTP 200 for each repaired query with an elevated admin session. The earlier two-student browser run exercised profile restoration and map selection. The three-service settlement check used application service calls inside authenticated browsers on existing QA fixtures. A complete transaction button-by-button run is a separate coverage gap.
