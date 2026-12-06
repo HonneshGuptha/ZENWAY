@@ -111,6 +111,92 @@ CREATE POLICY "profiles_select_own_or_admin"
 REVOKE SELECT (email, upi_id) ON public.profiles FROM PUBLIC, anon, authenticated;
 GRANT SELECT (email, upi_id) ON public.profiles TO service_role;
 
+CREATE OR REPLACE VIEW public.public_profiles AS
+SELECT
+    p.id,
+    p.full_name,
+    p.university_name,
+    p.avatar_url,
+    p.bio,
+    p.role,
+    p.verification_status,
+    p.created_at,
+    CASE
+        WHEN auth.uid() = p.id THEN COALESCE(p.phone, p.phone_number)
+        WHEN public.has_active_admin_session() THEN COALESCE(p.phone, p.phone_number)
+        WHEN EXISTS (
+            SELECT 1 FROM public.rental_requests rr
+            WHERE ((rr.renter_id = auth.uid() AND rr.owner_id = p.id)
+                OR (rr.owner_id = auth.uid() AND rr.renter_id = p.id))
+              AND rr.status IN ('accepted', 'active')
+        ) THEN COALESCE(p.phone, p.phone_number)
+        WHEN EXISTS (
+            SELECT 1 FROM public.ride_requests rq
+            JOIN public.rides r ON r.id = rq.ride_id
+            WHERE ((rq.passenger_id = auth.uid() AND r.driver_id = p.id)
+                OR (r.driver_id = auth.uid() AND rq.passenger_id = p.id))
+              AND rq.status = 'accepted'
+        ) THEN COALESCE(p.phone, p.phone_number)
+        WHEN EXISTS (
+            SELECT 1 FROM public.carry_requests cr
+            WHERE ((cr.requester_id = auth.uid() AND cr.assigned_carrier_id = p.id)
+                OR (cr.assigned_carrier_id = auth.uid() AND cr.requester_id = p.id))
+              AND cr.status IN ('accepted', 'in_transit')
+        ) THEN COALESCE(p.phone, p.phone_number)
+        ELSE NULL
+    END AS phone_number,
+    CASE
+        WHEN auth.uid() = p.id THEN p.upi_id
+        WHEN public.has_active_admin_session() THEN p.upi_id
+        WHEN EXISTS (
+            SELECT 1 FROM public.rental_requests rr
+            WHERE ((rr.renter_id = auth.uid() AND rr.owner_id = p.id)
+                OR (rr.owner_id = auth.uid() AND rr.renter_id = p.id))
+              AND rr.status IN ('accepted', 'active', 'completed')
+        ) THEN p.upi_id
+        WHEN EXISTS (
+            SELECT 1 FROM public.ride_requests rq
+            JOIN public.rides r ON r.id = rq.ride_id
+            WHERE ((rq.passenger_id = auth.uid() AND r.driver_id = p.id)
+                OR (r.driver_id = auth.uid() AND rq.passenger_id = p.id))
+              AND rq.status = 'accepted'
+        ) THEN p.upi_id
+        WHEN EXISTS (
+            SELECT 1 FROM public.carry_requests cr
+            WHERE ((cr.requester_id = auth.uid() AND cr.assigned_carrier_id = p.id)
+                OR (cr.assigned_carrier_id = auth.uid() AND cr.requester_id = p.id))
+              AND cr.status IN ('accepted', 'in_transit', 'delivered')
+        ) THEN p.upi_id
+        ELSE NULL
+    END AS upi_id,
+    CASE
+        WHEN auth.uid() = p.id THEN COALESCE(p.phone, p.phone_number)
+        WHEN public.has_active_admin_session() THEN COALESCE(p.phone, p.phone_number)
+        WHEN EXISTS (
+            SELECT 1 FROM public.rental_requests rr
+            WHERE ((rr.renter_id = auth.uid() AND rr.owner_id = p.id)
+                OR (rr.owner_id = auth.uid() AND rr.renter_id = p.id))
+              AND rr.status IN ('accepted', 'active')
+        ) THEN COALESCE(p.phone, p.phone_number)
+        WHEN EXISTS (
+            SELECT 1 FROM public.ride_requests rq
+            JOIN public.rides r ON r.id = rq.ride_id
+            WHERE ((rq.passenger_id = auth.uid() AND r.driver_id = p.id)
+                OR (r.driver_id = auth.uid() AND rq.passenger_id = p.id))
+              AND rq.status = 'accepted'
+        ) THEN COALESCE(p.phone, p.phone_number)
+        WHEN EXISTS (
+            SELECT 1 FROM public.carry_requests cr
+            WHERE ((cr.requester_id = auth.uid() AND cr.assigned_carrier_id = p.id)
+                OR (cr.assigned_carrier_id = auth.uid() AND cr.requester_id = p.id))
+              AND cr.status IN ('accepted', 'in_transit')
+        ) THEN COALESCE(p.phone, p.phone_number)
+        ELSE NULL
+    END AS phone
+FROM public.profiles p;
+
+GRANT SELECT ON public.public_profiles TO authenticated, anon;
+
 CREATE OR REPLACE FUNCTION public.get_admin_verifications(p_status text DEFAULT NULL)
 RETURNS TABLE (
     id uuid,
@@ -279,6 +365,7 @@ BEGIN
             SELECT 1 FROM public.rental_requests rr
             WHERE rr.id = p_request_id
               AND (rr.renter_id = v_uid OR rr.owner_id = v_uid)
+              AND rr.status = 'cancelled'
         ) INTO v_is_participant;
     ELSIF v_service = 'ride' THEN
         SELECT EXISTS (
@@ -286,19 +373,30 @@ BEGIN
             JOIN public.rides r ON r.id = rq.ride_id
             WHERE rq.id = p_request_id
               AND (rq.passenger_id = v_uid OR r.driver_id = v_uid)
+              AND rq.status = 'cancelled'
         ) INTO v_is_participant;
     ELSIF v_service = 'carry' THEN
         SELECT EXISTS (
             SELECT 1 FROM public.carry_requests cr
             WHERE cr.id = p_request_id
               AND (cr.requester_id = v_uid OR cr.assigned_carrier_id = v_uid)
+              AND cr.status = 'cancelled'
         ) INTO v_is_participant;
     ELSE
         RAISE EXCEPTION 'Invalid exchange service type.';
     END IF;
 
     IF NOT v_is_participant THEN
-        RAISE EXCEPTION 'Forbidden: Only transaction participants can log cancellation.';
+        RAISE EXCEPTION 'Forbidden: Only participants of a cancelled transaction can log cancellation.';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM public.audit_logs
+        WHERE target_entity = v_service
+          AND target_id = p_request_id
+          AND action = 'TRANSACTION_CANCELLED_' || upper(v_service)
+    ) THEN
+        RAISE EXCEPTION 'Duplicate: Cancellation already logged for this transaction.';
     END IF;
 
     INSERT INTO public.audit_logs (
@@ -397,6 +495,17 @@ $$;
 REVOKE ALL ON FUNCTION public.submit_safety_report(text, uuid, text, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.submit_safety_report(text, uuid, text, text, text) TO authenticated, service_role;
 
+DROP POLICY IF EXISTS "disputes_insert_reporter" ON public.disputes;
+DROP POLICY IF EXISTS "disputes_insert_system" ON public.disputes;
+CREATE POLICY "disputes_insert_system"
+    ON public.disputes
+    FOR INSERT
+    TO authenticated
+    WITH CHECK (false);
+
+REVOKE INSERT ON public.disputes FROM PUBLIC, anon, authenticated;
+GRANT INSERT ON public.disputes TO service_role;
+
 CREATE OR REPLACE FUNCTION public.submit_transaction_dispute(
     p_transaction_type text,
     p_transaction_id uuid,
@@ -423,10 +532,16 @@ BEGIN
         RAISE EXCEPTION 'Invalid dispute respondent.';
     END IF;
 
+    IF length(trim(COALESCE(p_dispute_reason, ''))) = 0
+       OR length(trim(COALESCE(p_dispute_details, ''))) < 10 THEN
+        RAISE EXCEPTION 'Dispute reason and details (min 10 chars) are required.';
+    END IF;
+
     IF v_tx_type = 'rent' THEN
         SELECT EXISTS (
             SELECT 1 FROM public.rental_requests rr
             WHERE rr.id = p_transaction_id
+              AND rr.status IN ('accepted', 'active', 'completed')
               AND (
                   (rr.renter_id = v_caller_id AND rr.owner_id = p_respondent_id)
                   OR (rr.owner_id = v_caller_id AND rr.renter_id = p_respondent_id)
@@ -437,6 +552,7 @@ BEGIN
             SELECT 1 FROM public.ride_requests rq
             JOIN public.rides r ON r.id = rq.ride_id
             WHERE rq.id = p_transaction_id
+              AND rq.status = 'accepted'
               AND (
                   (rq.passenger_id = v_caller_id AND r.driver_id = p_respondent_id)
                   OR (r.driver_id = v_caller_id AND rq.passenger_id = p_respondent_id)
@@ -446,6 +562,7 @@ BEGIN
         SELECT EXISTS (
             SELECT 1 FROM public.carry_requests cr
             WHERE cr.id = p_transaction_id
+              AND cr.status IN ('accepted', 'in_transit', 'delivered')
               AND (
                   (cr.requester_id = v_caller_id AND cr.assigned_carrier_id = p_respondent_id)
                   OR (cr.assigned_carrier_id = v_caller_id AND cr.requester_id = p_respondent_id)
@@ -456,7 +573,7 @@ BEGIN
     END IF;
 
     IF NOT v_valid_parties THEN
-        RAISE EXCEPTION 'Forbidden: Only transaction participants can file a dispute.';
+        RAISE EXCEPTION 'Forbidden: Only participants of an eligible transaction can file a dispute.';
     END IF;
 
     INSERT INTO public.disputes (
@@ -472,11 +589,20 @@ BEGIN
         p_transaction_id,
         v_caller_id,
         p_respondent_id,
-        p_dispute_reason,
-        p_dispute_details,
+        trim(p_dispute_reason),
+        trim(p_dispute_details),
         'open'
     )
     RETURNING id INTO v_dispute_id;
+
+    -- Restore original B1 payment_status = 'disputed' transition atomically
+    IF v_tx_type = 'rent' THEN
+        UPDATE public.rental_requests SET payment_status = 'disputed' WHERE id = p_transaction_id;
+    ELSIF v_tx_type = 'ride' THEN
+        UPDATE public.ride_requests SET payment_status = 'disputed' WHERE id = p_transaction_id;
+    ELSIF v_tx_type = 'carry' THEN
+        UPDATE public.carry_requests SET payment_status = 'disputed' WHERE id = p_transaction_id;
+    END IF;
 
     INSERT INTO public.audit_logs (
         actor_id,
@@ -493,7 +619,7 @@ BEGIN
             'transaction_type', v_tx_type,
             'transaction_id', p_transaction_id,
             'respondent_id', p_respondent_id,
-            'reason', p_dispute_reason
+            'reason', trim(p_dispute_reason)
         )
     );
 
