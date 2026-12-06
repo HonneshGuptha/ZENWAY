@@ -172,7 +172,7 @@ export function AdminDashboardPage() {
       const list: LiveExchangeItem[] = []
 
       if (rentalsRes.status === "fulfilled" && rentalsRes.value.data) {
-        for (const r of rentalsRes.value.data as any[]) {
+        for (const r of rentalsRes.value.data) {
           list.push({
             id: r.id,
             type: "RENTAL",
@@ -185,11 +185,11 @@ export function AdminDashboardPage() {
       }
 
       if (ridesRes.status === "fulfilled" && ridesRes.value.data) {
-        for (const r of ridesRes.value.data as any[]) {
+        for (const r of ridesRes.value.data) {
           list.push({
             id: r.id,
             type: "CARPOOL",
-            title: `${r.origin} → ${r.destination}`,
+            title: `${r.origin_name} → ${r.destination_name}`,
             subtitle: `Status: ${String(r.status).toUpperCase()}`,
             status: r.status,
             created_at: r.created_at,
@@ -198,7 +198,7 @@ export function AdminDashboardPage() {
       }
 
       if (carriesRes.status === "fulfilled" && carriesRes.value.data) {
-        for (const c of carriesRes.value.data as any[]) {
+        for (const c of carriesRes.value.data) {
           list.push({
             id: c.id,
             type: "CARRY",
