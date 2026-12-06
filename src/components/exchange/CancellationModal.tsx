@@ -84,18 +84,13 @@ export function CancellationModal({
         }
       }
 
-      // 2. Audit log (non-blocking)
+      // 2. Audit log via authorized server-side RPC (non-blocking)
       try {
-        await supabase.from("audit_logs").insert({
-          actor_id: user.id,
-          action: `TRANSACTION_CANCELLED_${service.toUpperCase()}`,
-          target_entity: service,
-          target_id: requestId,
-          details: {
-            category: reasonCategory,
-            explanation: explanation.trim(),
-            service,
-          },
+        await (supabase.rpc as any)("log_exchange_cancellation", {
+          p_service: service,
+          p_request_id: requestId,
+          p_category: reasonCategory,
+          p_explanation: explanation.trim(),
         })
       } catch (logErr) {
         console.warn("[Cancellation] Audit log notice:", logErr)

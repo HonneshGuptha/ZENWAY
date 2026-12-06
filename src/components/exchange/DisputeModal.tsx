@@ -58,7 +58,7 @@ export function DisputeModal({
     try {
       setIsSubmitting(true)
 
-      // 1. Attempt RPC submit_transaction_dispute
+      // Submit via authorized server-side RPC (direct audit_logs inserts are disabled)
       const { error: rpcErr } = await (supabase.rpc as any)("submit_transaction_dispute", {
         p_transaction_type: service,
         p_transaction_id: transactionId,
@@ -67,34 +67,7 @@ export function DisputeModal({
         p_dispute_details: details.trim(),
       })
 
-      if (rpcErr) {
-        console.warn("[Dispute] RPC fallback to direct disputes table:", rpcErr)
-        // Fallback: direct insert to disputes table
-        const { error: insErr } = await supabase.from("disputes" as any).insert({
-          transaction_type: service,
-          transaction_id: transactionId,
-          reporter_id: user.id,
-          respondent_id: respondentId,
-          dispute_reason: reason,
-          dispute_details: details.trim(),
-          status: "open",
-        } as any)
-
-        if (insErr) {
-          // If table not migrated yet, log into audit_logs
-          await supabase.from("audit_logs").insert({
-            actor_id: user.id,
-            action: `DISPUTE_FILED_${service.toUpperCase()}`,
-            target_entity: service,
-            target_id: transactionId,
-            details: {
-              respondent_id: respondentId,
-              reason,
-              details: details.trim(),
-            },
-          })
-        }
-      }
+      if (rpcErr) throw rpcErr
 
       toast.success("Dispute filed. Campus administration has been notified for formal review.")
       onSuccess()
