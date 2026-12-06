@@ -1,6 +1,7 @@
 import * as React from "react"
 import type { User, Session } from "@supabase/supabase-js"
 import { supabase } from "@/lib/supabase"
+import { decodeJwtPayload } from "@/utils/jwt"
 import type { Database } from "@/types/database.types"
 import { isValidUniversity, normalizeUniversity } from "@/constants/universities"
 import { isValidIndianPhone, normalizeIndianPhone } from "@/utils/phone"
@@ -38,6 +39,7 @@ interface AuthContextType {
   latestVerification: StudentVerification | null
   isLoading: boolean
   error: string | null
+  profileError: string | null
   signUp: (data: SignUpData) => Promise<{ user: User | null; session: Session | null }>
   signIn: (email: string, password: string) => Promise<{ user: User | null; session: Session | null }>
   signOut: () => Promise<void>
@@ -74,6 +76,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [latestVerification, setLatestVerification] = React.useState<StudentVerification | null>(null)
   const [isLoading, setIsLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
+  const [profileError, setProfileError] = React.useState<string | null>(null)
   // Admin verification is verified against the database session, never trusted from localStorage
   const [adminAccessKeyVerified, setAdminAccessKeyVerified] = React.useState<boolean>(false)
   const currentSubject = React.useRef<string | null>(null)
@@ -103,7 +106,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!isCurrent()) return
         if (profileErr) {
           console.error("[Auth] Error fetching profile:", profileErr)
+          setProfileError(profileErr.message || "Failed to load profile")
         } else if (profileData) {
+          setProfileError(null)
           // Enforce registration approval guard for restored non-admin sessions
           const isUserAdmin = profileData.role === "admin"
           const regStatus = (profileData as any).registration_status
@@ -177,6 +182,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (err) {
         console.error("[Auth] Exception loading user data:", err)
+        if (isCurrent()) {
+          setProfileError(err instanceof Error ? err.message : "Failed to load profile")
+        }
       } finally {
         if (isCurrent()) inFlightFetchRef.current.delete(userId)
       }
@@ -536,16 +544,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Extract JWT claims from current access token
   const jwtClaims = React.useMemo(() => {
-    if (!session?.access_token) return null
-    try {
-      const parts = session.access_token.split(".")
-      if (parts.length >= 2) {
-        return JSON.parse(atob(parts[1]))
-      }
-    } catch {
-      return null
-    }
-    return null
+    return decodeJwtPayload(session?.access_token)
   }, [session])
 
   const jwtRole = jwtClaims?.user_role || (session?.user?.app_metadata as any)?.user_role || null
@@ -554,7 +553,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Computed state helpers
   const isVerified = profile?.verification_status === "verified"
   const isPending = profile?.verification_status === "pending"
-  const isUnverified = profile?.verification_status === "unverified" || !profile?.verification_status
+  const isUnverified =
+    profile?.verification_status === "unverified" || (Boolean(profile) && !profile?.verification_status)
   const isSuspended = profile?.verification_status === "suspended"
   const isAdmin = profile?.role === "admin" || jwtRole === "admin"
 
@@ -637,6 +637,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       latestVerification,
       isLoading,
       error,
+      profileError,
       signUp,
       signIn,
       signOut,
@@ -670,6 +671,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       latestVerification,
       isLoading,
       error,
+      profileError,
       signUp,
       signIn,
       signOut,

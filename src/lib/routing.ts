@@ -73,7 +73,12 @@ export async function calculateRoute(
   const midLat = (originLat + destLat) / 2 + 0.001
   const midLng = (originLng + destLng) / 2 - 0.001
   const estDistance = Number((straightDistKm * 1.3).toFixed(1))
-  const estDuration = Math.max(3, Math.round((estDistance / 25) * 60)) // ~25km/h campus road avg
+  const modeSpeedKmh: Record<"driving" | "bike" | "walking", number> = {
+    walking: 5,
+    bike: 15,
+    driving: 25,
+  }
+  const estDuration = Math.max(3, Math.round((estDistance / modeSpeedKmh[mode]) * 60))
 
   return {
     coordinates: [
