@@ -106,4 +106,19 @@ describe("Phase S2: AuthContext, RouteGuard, and LoginPage source invariants", (
     expect(sql).toContain("COALESCE(rq.payment_status, 'unpaid') != 'settled'")
     expect(sql).toContain("COALESCE(cr.payment_status, 'unpaid') != 'settled'")
   })
+
+  it("Phase S2 final closure migration closes F2-F6 and locks trigger-only notification functions", () => {
+    const sql = fs.readFileSync(
+      path.join(root, "supabase/migrations/20261206235001_s2_final_closure_and_triggers.sql"),
+      "utf8"
+    )
+    expect(sql).toContain("REVOKE ALL ON FUNCTION public.notify_exchange_on_insert() FROM PUBLIC, anon, authenticated;")
+    expect(sql).toContain("REVOKE ALL ON FUNCTION public.notify_exchange_on_update() FROM PUBLIC, anon, authenticated;")
+    expect(sql).toContain("CREATE UNIQUE INDEX IF NOT EXISTS ux_student_verifications_active_id_number")
+    expect(sql).not.toContain("RAISE WARNING 'Duplicate active student_id_number")
+    expect(sql).toContain("Active rentals must be completed or escalated to administration.")
+    expect(sql).toContain("zenway.in_accept_rental_rpc")
+    expect(sql).toContain("Schedule Expired:")
+    expect(sql).toContain("AND rr.status IN ('accepted', 'active')")
+  })
 })
