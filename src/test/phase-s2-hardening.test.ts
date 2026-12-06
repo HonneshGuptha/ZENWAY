@@ -121,4 +121,13 @@ describe("Phase S2: AuthContext, RouteGuard, and LoginPage source invariants", (
     expect(sql).toContain("Schedule Expired:")
     expect(sql).toContain("AND rr.status IN ('accepted', 'active')")
   })
+
+  it("Phase S2 ride review eligibility migration supports B2 completed ride_requests", () => {
+    const sql = fs.readFileSync(
+      path.join(root, "supabase/migrations/20261206235901_fix_b2_ride_review_eligibility.sql"),
+      "utf8"
+    )
+    expect(sql).toContain("v_ride.request_status = 'completed'")
+    expect(sql).toContain("has_active_admin_session()")
+  })
 })
