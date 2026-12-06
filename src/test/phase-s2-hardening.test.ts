@@ -91,4 +91,19 @@ describe("Phase S2: AuthContext, RouteGuard, and LoginPage source invariants", (
     expect(sql).toContain("v_veh.admin_moderated")
     expect(sql).toContain("REVOKE ALL ON FUNCTION public.suggest_campus_locality(text) FROM PUBLIC, anon;")
   })
+
+  it("Phase S2 reconciliation migration restores S1 functions, DL category checks, and unsettled-completed UPI access", () => {
+    const sql = fs.readFileSync(
+      path.join(root, "supabase/migrations/20261206230001_s2_reconcile_and_close_gaps.sql"),
+      "utf8"
+    )
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.confirm_test_user_email")
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.get_admin_verifications")
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.get_presentation_backup_data")
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.notify_exchange_on_insert")
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION public.notify_exchange_on_update")
+    expect(sql).toContain("Category Mismatch: Geared motorcycle requires MCWG endorsement")
+    expect(sql).toContain("COALESCE(rq.payment_status, 'unpaid') != 'settled'")
+    expect(sql).toContain("COALESCE(cr.payment_status, 'unpaid') != 'settled'")
+  })
 })

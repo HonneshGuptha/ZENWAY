@@ -1032,6 +1032,9 @@ export type Database = {
           ev_speed_class: string | null
           grandfather_expires_at: string | null
           hourly_rate: number | null
+          admin_moderated: boolean
+          moderated_at: string | null
+          moderated_by: string | null
           id: string
           insurance_document_path: string | null
           insurance_expiry_date: string | null
@@ -1073,6 +1076,9 @@ export type Database = {
           ev_speed_class?: string | null
           grandfather_expires_at?: string | null
           hourly_rate?: number | null
+          admin_moderated?: boolean
+          moderated_at?: string | null
+          moderated_by?: string | null
           id?: string
           insurance_document_path?: string | null
           insurance_expiry_date?: string | null
@@ -1114,6 +1120,9 @@ export type Database = {
           ev_speed_class?: string | null
           grandfather_expires_at?: string | null
           hourly_rate?: number | null
+          admin_moderated?: boolean
+          moderated_at?: string | null
+          moderated_by?: string | null
           id?: string
           insurance_document_path?: string | null
           insurance_expiry_date?: string | null
