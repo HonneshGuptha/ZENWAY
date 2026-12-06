@@ -1,6 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import {
+  escapeHtml,
+  timingSafeEqual,
+  validateAppUrl,
+  validateWebhookSecret,
+} from "../../supabase/functions/notify-exchange/security.ts";
 
 const rootDir = resolve(__dirname, "../..");
 const migrationSql = readFileSync(
@@ -85,5 +91,40 @@ describe("ZENWAY P0 — Emergency Production Containment", () => {
     expect(cancelModal).not.toContain('.from("audit_logs").insert');
     expect(reportModal).toContain("submit_safety_report");
     expect(reportModal).not.toContain('.from("audit_logs").insert');
+  });
+
+  it("enforces fail-closed webhook secret, constant-time compare, HTML escaping, and URL validation", () => {
+    expect(timingSafeEqual("secret-123", "secret-123")).toBe(true);
+    expect(timingSafeEqual("secret-123", "secret-124")).toBe(false);
+    expect(timingSafeEqual("short", "much-longer")).toBe(false);
+
+    const unset = validateWebhookSecret(new Headers(), undefined);
+    expect(unset).toEqual({
+      ok: false,
+      status: 503,
+      error: "Webhook authentication secret is not configured.",
+    });
+
+    const bad = validateWebhookSecret(
+      new Headers({ "x-zenway-webhook-secret": "wrong" }),
+      "expected-secret"
+    );
+    expect(bad).toEqual({
+      ok: false,
+      status: 401,
+      error: "Unauthorized webhook caller.",
+    });
+
+    const good = validateWebhookSecret(
+      new Headers({ "x-zenway-webhook-secret": "expected-secret" }),
+      "expected-secret"
+    );
+    expect(good).toEqual({ ok: true });
+
+    expect(escapeHtml('<script>alert("x")</script>')).toBe(
+      "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;"
+    );
+    expect(validateAppUrl("https://zenway.in/foo")).toBe("https://zenway.in");
+    expect(validateAppUrl("javascript:alert(1)")).toBe("https://zenway.in");
   });
 });

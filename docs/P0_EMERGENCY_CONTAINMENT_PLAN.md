@@ -23,8 +23,12 @@
 
 ## 2. Compatibility & Qualification
 - **Migration Ordering:** `20261128000001` sorts strictly after B1 (`20261127000001`) and strictly before B2/B3 (`20261129000001`) and S1 (`20261204000001`).
-- **Coexistence with B2/B3, S1, S2:** B2/B3 migrations (`20261129000001`, `20261130000001`, `20261201000001`) do not touch `profiles`, `vehicles` grants, `audit_logs` policies, `send_inapp_notification`, `create_audit_log`, or `notify_exchange` triggers. S1 migrations (`20261204000001`–`20261205232501`) use `REVOKE`, `DROP POLICY IF EXISTS`, and `CREATE OR REPLACE` idempotently.
-- **Environment Limitation:** Local Docker/PostgreSQL is not installed on this workstation, and both remote projects (`laqkpxmxwtjqjcmucygt` prod, `uzazqbxexdawcumrwfbm` integrated RC) must not be disturbed; therefore live DB execution of `20261128000001` requires an isolated B1-equivalent DB rehearsal or `--dry-run` before persistent push.
+- **Embedded PostgreSQL (`PGlite`) Qualification (`11/11` PASS):**
+  - Executed `B1 -> P0` (`36` migrations) and `B1 -> P0 -> B2/B3 -> S1 -> 20261206113845` (`47` migrations) against isolated `@electric-sql/pglite` instances with `btree_gist` and `pgcrypto`.
+  - Verified real role/RLS/privilege enforcement (`anon` `profiles` `0` rows; unrelated `authenticated` `profiles` & `registration_rejection_reason` `0` rows; `profiles.email`/`upi_id` `42501`; `public_profiles` own `upi_id` hydration & unrelated masking; `vehicles` sensitive columns `42501` while `RentPage` `grandfather_expires_at` succeeds; `8/8` backup/reset/test/notification/audit RPC/table attacks denied; `has_active_admin_session()` enforced on `get_admin_verifications()`, `get_admin_vehicle_verifications()`, and `profiles_select_own_or_admin`).
+  - Verified legitimate `create_rental_booking()`, `accept_rental_request()`, `log_exchange_cancellation()`, `submit_safety_report()`, `submit_transaction_dispute()`, and Vault-authenticated `notify_exchange_on_insert()`/`notify_exchange_on_update()` triggers (blocking non-participant and non-existent-target forgery).
+  - Reconciled `B1 -> P0 -> B2/B3 -> S1 -> 20261206113845`: `rental_requests_update_lifecycle` and `carry_requests_update_parties` preserve `has_active_admin_session()` matching `7cada71`.
+- **Supabase-Specific `PGlite` Stub Limitations:** `PGlite` used stubbed `auth.users`/`auth.sessions`/`auth.*()` JWT helpers, `storage.*` tables/functions, `vault.decrypted_secrets`, a spy `net.http_post()` transport, and the `20261110000012` `GRANT USAGE ON ALL TYPES` historical substitute used by Codex's replay harness. Live Supabase Vault, `pg_net`, and Deno Edge Runtime HTTP dispatch were not executed against production (`laqkpxmxwtjqjcmucygt`).
 
 ## 3. Preserved Access Log Summary & Incident-Assessment Limitations
 - **Production Read-Only Metadata Snapshot (2026-12-06):**
@@ -33,14 +37,17 @@
   - `public.audit_logs` aggregate counts: `PRESENTATION_CLEAN_SLATE_RESET` (`9`, `2026-11-22`–`2026-12-03`), `ADMIN_ACCESS_KEY_CHANGED` (`1`, `2026-11-21`), `ADMIN_ACCESS_KEY_VERIFIED` (`25`, `2026-11-21`–`2026-12-03`).
 - **Limitations:** Hosted `supabase logs` retain/query a 24h window and `pg_stat_user_functions` is disabled (`track_functions = none`), so unlogged `anon` RPC or webhook calls older than 24h cannot be ruled out.
 
-## 4. Deployment Sequence, Service Impact & Recovery
+## 4. Coordinated Deployment, Session Impact & Recovery Sequence
 1. **Pre-Deploy Backup:** Take a Supabase managed DB snapshot / `pg_dump` backup via Dashboard before applying `20261128000001`.
-2. **Provision Secrets:** Set `NOTIFY_EXCHANGE_WEBHOOK_SECRET`, `APP_URL`, `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` on `notify-exchange`, and set `notify_exchange_webhook_secret` + `notify_exchange_url` in `vault.decrypted_secrets`.
-3. **Lockstep Deploy:**
-   - Deploy `notify-exchange` (`--no-verify-jwt`) to `laqkpxmxwtjqjcmucygt`.
+2. **Maintenance Window & Secrets:** Enable brief maintenance mode if desired (or deploy lockstep during low traffic), set `NOTIFY_EXCHANGE_WEBHOOK_SECRET`, `APP_URL`, `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` on `notify-exchange`, and set `notify_exchange_webhook_secret` + `notify_exchange_url` in `vault.decrypted_secrets`.
+3. **Lockstep Rollout:**
+   - Deploy P0 `notify-exchange` (`--no-verify-jwt`) to `laqkpxmxwtjqjcmucygt`.
    - Apply `20261128000001_p0_emergency_prod_containment.sql` (`supabase db push --dry-run` then `--yes`).
-   - Deploy P0 frontend build to Vercel.
-4. **Expected Service Impact:** Zero downtime for student browsing, bookings, rides, carry requests, cancellations, disputes, and safety reports. `AdminDashboardPage` demo clean-slate reset button is intentionally disabled in production.
+   - Deploy `fix/p0-prod-containment` frontend to Vercel.
+4. **Existing Browser Sessions & Service Impact:**
+   - Existing student sessions keep working; however, cached pre-P0 browser tabs calling direct `profiles(upi_id)`, `audit_logs.insert`, or `vehicles(registration_number)` will fail until refreshed onto the new Vercel bundle.
+   - `AdminDashboardPage` demo clean-slate reset is intentionally disabled in production.
+   - `DisputeModal` now relies solely on hardened `submit_transaction_dispute()` (with participant verification) and removes the insecure `audit_logs.insert` fallback.
 5. **Recovery / Rollback Rule:** **Never** restore `anon`/`authenticated` grants on backup/reset/notification/audit RPCs, `profiles.email`/`upi_id`, or unauthenticated webhook access. Any regression must be resolved via a forward-only compensating RPC/UI patch.
 
 ## 5. Required Owner Approvals

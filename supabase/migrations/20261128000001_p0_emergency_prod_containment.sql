@@ -106,7 +106,7 @@ CREATE POLICY "profiles_select_own_or_admin"
     ON public.profiles
     FOR SELECT
     TO authenticated
-    USING (id = auth.uid() OR public.is_admin());
+    USING (id = auth.uid() OR public.has_active_admin_session());
 
 REVOKE SELECT (email, upi_id) ON public.profiles FROM PUBLIC, anon, authenticated;
 GRANT SELECT (email, upi_id) ON public.profiles TO service_role;
@@ -117,19 +117,24 @@ RETURNS TABLE (
     user_id uuid,
     student_id_number text,
     id_document_path text,
-    status text,
+    document_type public.document_type,
+    status public.verification_submission_status,
+    rejection_reason text,
     created_at timestamptz,
+    reviewed_at timestamptz,
+    reviewed_by uuid,
     full_name text,
     email text,
     university_name text
 )
 LANGUAGE plpgsql
+STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    IF NOT public.is_admin() THEN
-        RAISE EXCEPTION 'Access Denied: Administrator access required.';
+    IF NOT public.has_active_admin_session() THEN
+        RAISE EXCEPTION 'Access Denied: Valid verified administrator session required.';
     END IF;
 
     RETURN QUERY
@@ -138,15 +143,20 @@ BEGIN
         sv.user_id,
         sv.student_id_number,
         sv.id_document_path,
-        sv.status::text,
+        sv.document_type,
+        sv.status,
+        sv.rejection_reason,
         sv.created_at,
+        sv.reviewed_at,
+        sv.reviewed_by,
         p.full_name,
-        p.email,
+        u.email::text,
         p.university_name
     FROM public.student_verifications sv
     JOIN public.profiles p ON p.id = sv.user_id
+    LEFT JOIN auth.users u ON u.id = sv.user_id
     WHERE (p_status IS NULL OR sv.status::text = p_status)
-    ORDER BY sv.created_at ASC;
+    ORDER BY sv.created_at DESC;
 END;
 $$;
 
@@ -172,82 +182,58 @@ GRANT SELECT (
 GRANT SELECT ON public.vehicles TO service_role;
 
 CREATE OR REPLACE FUNCTION public.get_admin_vehicle_verifications()
-RETURNS TABLE (
-    id uuid,
-    owner_id uuid,
-    title text,
-    type public.vehicle_type,
-    ev_speed_class text,
-    ev_exemption_verified boolean,
-    transmission_type text,
-    registration_number text,
-    is_registered_owner boolean,
-    rc_document_path text,
-    rc_status text,
-    insurance_policy_number text,
-    insurance_document_path text,
-    insurance_expiry_date date,
-    insurance_use_type text,
-    insurance_suitability_status text,
-    insurance_status text,
-    puc_exempt boolean,
-    puc_document_path text,
-    puc_expiry_date date,
-    puc_status text,
-    authorization_document_path text,
-    authorization_status text,
-    document_verification_status text,
-    grandfather_expires_at timestamptz,
-    document_rejection_reason text,
-    verified_at timestamptz,
-    owner jsonb
-)
+RETURNS jsonb
 LANGUAGE plpgsql
+STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-    IF NOT public.is_admin() THEN
-        RAISE EXCEPTION 'Access Denied: Administrator access required.';
+    IF NOT public.has_active_admin_session() THEN
+        RAISE EXCEPTION 'Access Denied: Valid verified administrator session required.';
     END IF;
 
-    RETURN QUERY
-    SELECT
-        v.id,
-        v.owner_id,
-        v.title,
-        v.type,
-        v.ev_speed_class,
-        v.ev_exemption_verified,
-        v.transmission_type,
-        v.registration_number,
-        v.is_registered_owner,
-        v.rc_document_path,
-        v.rc_status,
-        v.insurance_policy_number,
-        v.insurance_document_path,
-        v.insurance_expiry_date,
-        v.insurance_use_type,
-        v.insurance_suitability_status,
-        v.insurance_status,
-        v.puc_exempt,
-        v.puc_document_path,
-        v.puc_expiry_date,
-        v.puc_status,
-        v.authorization_document_path,
-        v.authorization_status,
-        v.document_verification_status,
-        v.grandfather_expires_at,
-        v.document_rejection_reason,
-        v.verified_at,
-        jsonb_build_object(
-            'id', p.id,
-            'full_name', p.full_name,
-            'university_name', p.university_name
-        ) AS owner
-    FROM public.vehicles v
-    LEFT JOIN public.profiles p ON p.id = v.owner_id
-    ORDER BY v.created_at DESC;
+    RETURN COALESCE((
+        SELECT jsonb_agg(
+            jsonb_build_object(
+                'id', v.id,
+                'owner_id', v.owner_id,
+                'title', v.title,
+                'type', v.type,
+                'ev_speed_class', v.ev_speed_class,
+                'ev_exemption_verified', v.ev_exemption_verified,
+                'transmission_type', v.transmission_type,
+                'registration_number', v.registration_number,
+                'is_registered_owner', v.is_registered_owner,
+                'rc_document_path', v.rc_document_path,
+                'rc_status', v.rc_status,
+                'insurance_policy_number', v.insurance_policy_number,
+                'insurance_document_path', v.insurance_document_path,
+                'insurance_expiry_date', v.insurance_expiry_date,
+                'insurance_use_type', v.insurance_use_type,
+                'insurance_suitability_status', v.insurance_suitability_status,
+                'insurance_status', v.insurance_status,
+                'puc_exempt', v.puc_exempt,
+                'puc_document_path', v.puc_document_path,
+                'puc_expiry_date', v.puc_expiry_date,
+                'puc_status', v.puc_status,
+                'authorization_document_path', v.authorization_document_path,
+                'authorization_status', v.authorization_status,
+                'document_verification_status', v.document_verification_status,
+                'grandfather_expires_at', v.grandfather_expires_at,
+                'document_rejection_reason', v.document_rejection_reason,
+                'verified_at', v.verified_at,
+                'owner', jsonb_build_object(
+                    'id', p.id,
+                    'full_name', p.full_name,
+                    'university_name', p.university_name
+                )
+            )
+            ORDER BY v.created_at DESC
+        )
+        FROM public.vehicles v
+        LEFT JOIN public.profiles p ON p.id = v.owner_id
+    ), '[]'::jsonb);
 END;
 $$;
 
@@ -357,14 +343,27 @@ DECLARE
     v_uid uuid := auth.uid();
     v_target_type text := lower(trim(COALESCE(p_target_type, '')));
     v_clean_explanation text := trim(COALESCE(p_explanation, ''));
+    v_target_exists boolean := false;
     v_log_id uuid;
 BEGIN
     IF v_uid IS NULL THEN
         RAISE EXCEPTION 'Unauthorized: Authentication required.';
     END IF;
 
-    IF v_target_type NOT IN ('vehicle', 'ride', 'carry', 'user') THEN
+    IF v_target_type = 'vehicle' THEN
+        SELECT EXISTS (SELECT 1 FROM public.vehicles WHERE id = p_target_id) INTO v_target_exists;
+    ELSIF v_target_type = 'ride' THEN
+        SELECT EXISTS (SELECT 1 FROM public.rides WHERE id = p_target_id) INTO v_target_exists;
+    ELSIF v_target_type = 'carry' THEN
+        SELECT EXISTS (SELECT 1 FROM public.carry_requests WHERE id = p_target_id) INTO v_target_exists;
+    ELSIF v_target_type = 'user' THEN
+        SELECT EXISTS (SELECT 1 FROM public.profiles WHERE id = p_target_id) INTO v_target_exists;
+    ELSE
         RAISE EXCEPTION 'Invalid report target type.';
+    END IF;
+
+    IF NOT v_target_exists THEN
+        RAISE EXCEPTION 'Invalid report target reference.';
     END IF;
 
     IF length(v_clean_explanation) < 10 THEN
@@ -397,6 +396,113 @@ $$;
 
 REVOKE ALL ON FUNCTION public.submit_safety_report(text, uuid, text, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.submit_safety_report(text, uuid, text, text, text) TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.submit_transaction_dispute(
+    p_transaction_type text,
+    p_transaction_id uuid,
+    p_respondent_id uuid,
+    p_dispute_reason text,
+    p_dispute_details text
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_caller_id uuid := auth.uid();
+    v_tx_type text := lower(trim(COALESCE(p_transaction_type, '')));
+    v_valid_parties boolean := false;
+    v_dispute_id uuid;
+BEGIN
+    IF v_caller_id IS NULL THEN
+        RAISE EXCEPTION 'Authentication required.';
+    END IF;
+
+    IF p_respondent_id IS NULL OR p_respondent_id = v_caller_id THEN
+        RAISE EXCEPTION 'Invalid dispute respondent.';
+    END IF;
+
+    IF v_tx_type = 'rent' THEN
+        SELECT EXISTS (
+            SELECT 1 FROM public.rental_requests rr
+            WHERE rr.id = p_transaction_id
+              AND (
+                  (rr.renter_id = v_caller_id AND rr.owner_id = p_respondent_id)
+                  OR (rr.owner_id = v_caller_id AND rr.renter_id = p_respondent_id)
+              )
+        ) INTO v_valid_parties;
+    ELSIF v_tx_type = 'ride' THEN
+        SELECT EXISTS (
+            SELECT 1 FROM public.ride_requests rq
+            JOIN public.rides r ON r.id = rq.ride_id
+            WHERE rq.id = p_transaction_id
+              AND (
+                  (rq.passenger_id = v_caller_id AND r.driver_id = p_respondent_id)
+                  OR (r.driver_id = v_caller_id AND rq.passenger_id = p_respondent_id)
+              )
+        ) INTO v_valid_parties;
+    ELSIF v_tx_type = 'carry' THEN
+        SELECT EXISTS (
+            SELECT 1 FROM public.carry_requests cr
+            WHERE cr.id = p_transaction_id
+              AND (
+                  (cr.requester_id = v_caller_id AND cr.assigned_carrier_id = p_respondent_id)
+                  OR (cr.assigned_carrier_id = v_caller_id AND cr.requester_id = p_respondent_id)
+              )
+        ) INTO v_valid_parties;
+    ELSE
+        RAISE EXCEPTION 'Invalid transaction type.';
+    END IF;
+
+    IF NOT v_valid_parties THEN
+        RAISE EXCEPTION 'Forbidden: Only transaction participants can file a dispute.';
+    END IF;
+
+    INSERT INTO public.disputes (
+        transaction_type,
+        transaction_id,
+        reporter_id,
+        respondent_id,
+        dispute_reason,
+        dispute_details,
+        status
+    ) VALUES (
+        v_tx_type,
+        p_transaction_id,
+        v_caller_id,
+        p_respondent_id,
+        p_dispute_reason,
+        p_dispute_details,
+        'open'
+    )
+    RETURNING id INTO v_dispute_id;
+
+    INSERT INTO public.audit_logs (
+        actor_id,
+        action,
+        target_entity,
+        target_id,
+        details
+    ) VALUES (
+        v_caller_id,
+        'DISPUTE_FILED',
+        'disputes',
+        v_dispute_id,
+        jsonb_build_object(
+            'transaction_type', v_tx_type,
+            'transaction_id', p_transaction_id,
+            'respondent_id', p_respondent_id,
+            'reason', p_dispute_reason
+        )
+    );
+
+    RETURN v_dispute_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.submit_transaction_dispute(text, uuid, uuid, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.submit_transaction_dispute(text, uuid, uuid, text, text) TO authenticated, service_role;
 
 
 -- ============================================================================
