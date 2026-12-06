@@ -393,16 +393,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Ignore storage errors in restricted contexts
     }
     setAdminAccessKeyVerified(false)
+    // Clear local React auth state immediately so RouteGuard unmounts protected pages before token revocation
+    setUser(null)
+    setSession(null)
+    setProfile(null)
+    setLatestVerification(null)
     try {
       await supabase.auth.signOut()
     } catch (signOutErr) {
       console.warn("[Auth] Supabase signOut warning:", signOutErr)
-    } finally {
-      // Unconditionally wipe application auth state to guarantee logout
-      setUser(null)
-      setSession(null)
-      setProfile(null)
-      setLatestVerification(null)
     }
   }, [])
 

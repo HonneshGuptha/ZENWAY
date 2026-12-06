@@ -82,7 +82,6 @@ export function MascotNotificationToast() {
       setTimeLeft((prev) => {
         if (prev <= 100) {
           clearInterval(interval)
-          triggerKickDismiss()
           return 0
         }
         return prev - 100
@@ -90,7 +89,14 @@ export function MascotNotificationToast() {
     }, 100)
 
     return () => clearInterval(interval)
-  }, [activeMascotNotification, isHoverPaused, isKicking, triggerKickDismiss])
+  }, [activeMascotNotification, isHoverPaused, isKicking])
+
+  // Trigger kick-dismiss outside setTimeLeft updater to avoid cross-component setState during render
+  React.useEffect(() => {
+    if (activeMascotNotification && !isKicking && timeLeft <= 0) {
+      triggerKickDismiss()
+    }
+  }, [activeMascotNotification, isKicking, timeLeft, triggerKickDismiss])
 
   // Listen for Escape key
   React.useEffect(() => {
