@@ -33,7 +33,7 @@ describe("Final Audit Closure (N1-N6, R1-R2, O1)", () => {
     expect(sql).not.toContain("delivery_state = 'sending' AND public.notification_dispatch_log.claimed_at")
   })
 
-  it("R1: AuthContext signOut and adminSignOut inspect returned { error } and fallback to local signOut", () => {
+  it("R1: AuthContext signOut and adminSignOut inspect returned { error }, distinguish local logout, and fallback to local signOut", () => {
     const authCtx = fs.readFileSync(
       path.resolve(__dirname, "../context/AuthContext.tsx"),
       "utf8"
@@ -41,6 +41,22 @@ describe("Final Audit Closure (N1-N6, R1-R2, O1)", () => {
     expect(authCtx).toContain("const { error: signOutError } = await supabase.auth.signOut()")
     expect(authCtx).toContain("await supabase.auth.signOut({ scope: \"local\" })")
     expect(authCtx).toContain("const { error: rpcErr } = await (supabase.rpc as any)(\"admin_sign_out\")")
+    expect(authCtx).toContain("Signed out locally, but remote session revocation could not be confirmed")
+    expect(authCtx).toContain("Signed out locally, but remote admin session revocation could not be confirmed")
+  })
+
+  it("Release Prep: student-ids storage immutability & dispute/cancellation advisory locks are present", () => {
+    const prepPath = path.resolve(
+      __dirname,
+      "../../supabase/migrations/20261211112001_final_release_prep_closure.sql"
+    )
+    const prepSql = fs.readFileSync(prepPath, "utf8")
+    expect(prepSql).toContain("CREATE OR REPLACE FUNCTION public.can_modify_student_id_storage")
+    expect(prepSql).toContain("ALTER POLICY student_ids_upload_owner ON storage.objects")
+    expect(prepSql).toContain("ALTER POLICY student_ids_update_owner ON storage.objects")
+    expect(prepSql).toContain("ux_disputes_active_tx")
+    expect(prepSql).toContain("pg_advisory_xact_lock(hashtext('dispute:'")
+    expect(prepSql).toContain("pg_advisory_xact_lock(hashtext('cancel_audit:'")
   })
 })
 

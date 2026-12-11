@@ -402,12 +402,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const { error: signOutError } = await supabase.auth.signOut()
       if (signOutError) {
         console.warn("[Auth] Supabase signOut warning:", signOutError)
-        setError(signOutError.message || "Sign out completed locally, but server session revocation failed.")
+        setError(
+          `Signed out locally, but remote session revocation could not be confirmed (${signOutError.message || "unknown error"}).`
+        )
         await supabase.auth.signOut({ scope: "local" }).catch(() => undefined)
       }
     } catch (signOutErr) {
       console.warn("[Auth] Supabase signOut warning:", signOutErr)
-      setError(signOutErr instanceof Error ? signOutErr.message : "Sign out completed locally, but server session revocation failed.")
+      setError(
+        `Signed out locally, but remote session revocation could not be confirmed (${signOutErr instanceof Error ? signOutErr.message : "unknown error"}).`
+      )
       await supabase.auth.signOut({ scope: "local" }).catch(() => undefined)
     }
   }, [])
@@ -469,11 +473,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const { error: rpcErr } = await (supabase.rpc as any)("admin_sign_out")
       if (rpcErr) {
         console.warn("[Auth] admin_sign_out RPC warning:", rpcErr)
-        adminRevokeError = rpcErr.message || "Failed to revoke elevated admin session on server."
+        adminRevokeError = `Signed out locally, but remote admin session revocation could not be confirmed (${rpcErr.message || "unknown error"}).`
       }
     } catch (err) {
       console.warn("[Auth] admin_sign_out RPC warning:", err)
-      adminRevokeError = err instanceof Error ? err.message : "Failed to revoke elevated admin session on server."
+      adminRevokeError = `Signed out locally, but remote admin session revocation could not be confirmed (${err instanceof Error ? err.message : "unknown error"}).`
     } finally {
       try {
         sessionStorage.removeItem("zenway_admin_key_verified")
