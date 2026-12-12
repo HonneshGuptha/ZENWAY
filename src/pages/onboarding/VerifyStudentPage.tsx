@@ -45,11 +45,12 @@ export function VerifyStudentPage() {
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
   const [dragActive, setDragActive] = React.useState(false)
 
-  React.useEffect(() => {
-    if (profile?.upi_id && !upiId) {
-      setUpiId(profile.upi_id)
-    }
-  }, [profile?.upi_id, upiId])
+  // Sync upiId from profile when profile loads during render
+  const [syncedUpi, setSyncedUpi] = React.useState(profile?.upi_id || "")
+  if (profile?.upi_id && !syncedUpi && !upiId) {
+    setSyncedUpi(profile.upi_id)
+    setUpiId(profile.upi_id)
+  }
 
   // If already verified or currently pending, forward to status page
   React.useEffect(() => {

@@ -53,7 +53,6 @@ export function AdminRegistrationsPage() {
   // Fetch registrations
   const fetchRegistrations = React.useCallback(async () => {
     try {
-      setIsLoading(true)
       const data = await getAdminRegistrations()
       setRegistrations(data)
     } catch (err: any) {
@@ -65,8 +64,15 @@ export function AdminRegistrationsPage() {
   }, [getAdminRegistrations])
 
   React.useEffect(() => {
-    if (isAdmin) {
-      fetchRegistrations()
+    let ignore = false
+    const run = async () => {
+      if (!ignore && isAdmin) {
+        await fetchRegistrations()
+      }
+    }
+    void run()
+    return () => {
+      ignore = true
     }
   }, [isAdmin, fetchRegistrations])
 

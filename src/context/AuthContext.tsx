@@ -1,6 +1,7 @@
 import * as React from "react"
 import type { User, Session } from "@supabase/supabase-js"
 import { supabase } from "@/lib/supabase"
+import { decodeJwtPayload } from "@/utils/jwt"
 import type { Database } from "@/types/database.types"
 import { isValidUniversity, normalizeUniversity } from "@/constants/universities"
 import { isValidIndianPhone, normalizeIndianPhone } from "@/utils/phone"
@@ -38,6 +39,7 @@ interface AuthContextType {
   latestVerification: StudentVerification | null
   isLoading: boolean
   error: string | null
+  profileError: string | null
   signUp: (data: SignUpData) => Promise<{ user: User | null; session: Session | null }>
   signIn: (email: string, password: string) => Promise<{ user: User | null; session: Session | null }>
   signOut: () => Promise<void>
@@ -74,12 +76,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [latestVerification, setLatestVerification] = React.useState<StudentVerification | null>(null)
   const [isLoading, setIsLoading] = React.useState(true)
   const [error, setError] = React.useState<string | null>(null)
+  const [profileError, setProfileError] = React.useState<string | null>(null)
   // Admin verification is verified against the database session, never trusted from localStorage
   const [adminAccessKeyVerified, setAdminAccessKeyVerified] = React.useState<boolean>(false)
+  const currentSubject = React.useRef<string | null>(null)
+  const profileGeneration = React.useRef(0)
   const inFlightFetchRef = React.useRef<Map<string, Promise<void>>>(new Map())
 
   // Fetch student profile and latest verification submission with deduplication
   const fetchProfileAndVerification = React.useCallback(async (userId: string) => {
+    if (currentSubject.current !== userId) return
+    const generation = profileGeneration.current
+    const isCurrent = () => generation === profileGeneration.current
     if (inFlightFetchRef.current.has(userId)) {
       return inFlightFetchRef.current.get(userId)!
     }
@@ -90,21 +98,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const { data: profileData, error: profileErr } = await supabase
           .from("profiles")
           .select(
-            "id, full_name, university_name, avatar_url, bio, role, verification_status, registration_status, registration_rejection_reason, registration_reviewed_at, registration_reviewed_by, upi_id, created_at, updated_at"
+            "id, full_name, university_name, avatar_url, bio, role, verification_status, registration_status, registration_rejection_reason, registration_reviewed_at, registration_reviewed_by, created_at, updated_at"
           )
           .eq("id", userId)
           .maybeSingle()
 
+        if (!isCurrent()) return
         if (profileErr) {
           console.error("[Auth] Error fetching profile:", profileErr)
+          setProfileError(profileErr.message || "Failed to load profile")
         } else if (profileData) {
+          setProfileError(null)
           // Enforce registration approval guard for restored non-admin sessions
           const isUserAdmin = profileData.role === "admin"
           const regStatus = (profileData as any).registration_status
 
           if (!isUserAdmin && (regStatus === "pending" || regStatus === "rejected")) {
             console.warn("[Auth] Active session blocked due to registration status:", regStatus)
-            await supabase.auth.signOut()
+            await supabase.auth.signOut({ scope: "local" })
             setUser(null)
             setSession(null)
             setProfile(null)
@@ -113,31 +124,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             return
           }
 
-          // Fetch own phone number from secure view
+          // Fetch own phone number and upi_id from secure view
           let ownPhone: string | null = null
+          let ownUpi: string | null = null
           try {
             const { data: pubData } = await supabase
               .from("public_profiles")
-              .select("phone_number")
+              .select("phone_number, upi_id")
               .eq("id", userId)
               .maybeSingle()
             if (pubData?.phone_number) {
               ownPhone = pubData.phone_number
             }
+            if ((pubData as any)?.upi_id) {
+              ownUpi = (pubData as any).upi_id
+            }
           } catch {
             // Keep existing or null
           }
 
+          if (!isCurrent()) return
           setProfile({
             ...(profileData as Profile),
             phone_number: ownPhone ?? (profileData as any).phone_number ?? null,
             phone: ownPhone ?? (profileData as any).phone ?? null,
+            upi_id: ownUpi ?? null,
           } as Profile)
 
           // If user is administrator, authoritatively verify active session on backend
           if (isUserAdmin) {
             try {
               const { data: hasSession } = await (supabase.rpc as any)("check_admin_session")
+              if (!isCurrent()) return
               setAdminAccessKeyVerified(hasSession === true)
             } catch {
               setAdminAccessKeyVerified(false)
@@ -156,6 +174,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           .limit(1)
           .maybeSingle()
 
+        if (!isCurrent()) return
         if (verErr) {
           console.error("[Auth] Error fetching verification:", verErr)
         } else {
@@ -163,8 +182,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (err) {
         console.error("[Auth] Exception loading user data:", err)
+        if (isCurrent()) {
+          setProfileError(err instanceof Error ? err.message : "Failed to load profile")
+        }
       } finally {
-        inFlightFetchRef.current.delete(userId)
+        if (isCurrent()) inFlightFetchRef.current.delete(userId)
       }
     })()
 
@@ -176,64 +198,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     let isMounted = true
 
-    const initAuth = async () => {
-      try {
-        const { data, error: sessionErr } = await supabase.auth.getSession()
-        if (sessionErr) throw sessionErr
-
-        if (isMounted) {
-          if (data.session?.user) {
-            setSession(data.session)
-            setUser(data.session.user)
-            await fetchProfileAndVerification(data.session.user.id)
-          } else {
-            setSession(null)
-            setUser(null)
-            setProfile(null)
-            setLatestVerification(null)
-            setAdminAccessKeyVerified(false)
-          }
-        }
-      } catch (err) {
-        if (isMounted) {
-          console.error("[Auth] Session restoration error:", err)
-          setError(err instanceof Error ? err.message : "Failed to restore session")
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoading(false)
-        }
-      }
-    }
-
-    initAuth()
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event, newSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => {
       if (!isMounted) return
-
-      // Avoid duplicate fetch on initial hydration if already resolved
-      if (event === "INITIAL_SESSION") {
-        return
-      }
-
-      if (newSession?.user) {
-        setSession(newSession)
-        setUser(newSession.user)
-        await fetchProfileAndVerification(newSession.user.id)
-      } else {
-        setSession(null)
-        setUser(null)
+      const subject = next?.user.id ?? null
+      if (currentSubject.current !== subject) {
+        currentSubject.current = subject
+        profileGeneration.current++
+        inFlightFetchRef.current.clear()
         setProfile(null)
         setLatestVerification(null)
         setAdminAccessKeyVerified(false)
       }
-      setIsLoading(false)
+      setSession(next)
+      setUser(next?.user ?? null)
+      if (!subject) {
+        setIsLoading(false)
+        return
+      }
+      const generation = profileGeneration.current
+      setIsLoading(true)
+      // Return from Auth's callback before the data client requests its token.
+      window.setTimeout(() => {
+        if (!isMounted || generation !== profileGeneration.current) return
+        void fetchProfileAndVerification(subject).finally(() => {
+          if (isMounted && generation === profileGeneration.current) setIsLoading(false)
+        })
+      }, 0)
     })
 
     return () => {
       isMounted = false
+      profileGeneration.current++
+      inFlightFetchRef.current.clear()
       subscription.unsubscribe()
     }
   }, [fetchProfileAndVerification])
@@ -336,7 +332,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const { data: prof, error: profErr } = await supabase
         .from("profiles")
         .select(
-          "id, full_name, university_name, avatar_url, bio, role, verification_status, registration_status, registration_rejection_reason, registration_reviewed_at, registration_reviewed_by, upi_id, created_at, updated_at"
+          "id, full_name, university_name, avatar_url, bio, role, verification_status, registration_status, registration_rejection_reason, registration_reviewed_at, registration_reviewed_by, created_at, updated_at"
         )
         .eq("id", data.user.id)
         .maybeSingle()
@@ -353,7 +349,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!isUserAdmin) {
           if (regStatus === "pending") {
             // Immediately sign out to invalidate session locally
-            await supabase.auth.signOut()
+            await supabase.auth.signOut({ scope: "local" })
             setUser(null)
             setSession(null)
             setProfile(null)
@@ -364,7 +360,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
           if (regStatus === "rejected") {
             // Immediately sign out to invalidate session locally
-            await supabase.auth.signOut()
+            await supabase.auth.signOut({ scope: "local" })
             setUser(null)
             setSession(null)
             setProfile(null)
@@ -397,16 +393,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // Ignore storage errors in restricted contexts
     }
     setAdminAccessKeyVerified(false)
+    // Clear local React auth state immediately so RouteGuard unmounts protected pages before token revocation
+    setUser(null)
+    setSession(null)
+    setProfile(null)
+    setLatestVerification(null)
     try {
-      await supabase.auth.signOut()
+      const { error: signOutError } = await supabase.auth.signOut()
+      if (signOutError) {
+        console.warn("[Auth] Supabase signOut warning:", signOutError)
+        setError(
+          `Signed out locally, but remote session revocation could not be confirmed (${signOutError.message || "unknown error"}).`
+        )
+        await supabase.auth.signOut({ scope: "local" }).catch(() => undefined)
+      }
     } catch (signOutErr) {
       console.warn("[Auth] Supabase signOut warning:", signOutErr)
-    } finally {
-      // Unconditionally wipe application auth state to guarantee logout
-      setUser(null)
-      setSession(null)
-      setProfile(null)
-      setLatestVerification(null)
+      setError(
+        `Signed out locally, but remote session revocation could not be confirmed (${signOutErr instanceof Error ? signOutErr.message : "unknown error"}).`
+      )
+      await supabase.auth.signOut({ scope: "local" }).catch(() => undefined)
     }
   }, [])
 
@@ -462,10 +468,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Admin Sign Out (Invalidates server session and resets client state)
   const adminSignOut = React.useCallback(async () => {
+    let adminRevokeError: string | null = null
     try {
-      await (supabase.rpc as any)("admin_sign_out")
+      const { error: rpcErr } = await (supabase.rpc as any)("admin_sign_out")
+      if (rpcErr) {
+        console.warn("[Auth] admin_sign_out RPC warning:", rpcErr)
+        adminRevokeError = `Signed out locally, but remote admin session revocation could not be confirmed (${rpcErr.message || "unknown error"}).`
+      }
     } catch (err) {
       console.warn("[Auth] admin_sign_out RPC warning:", err)
+      adminRevokeError = `Signed out locally, but remote admin session revocation could not be confirmed (${err instanceof Error ? err.message : "unknown error"}).`
     } finally {
       try {
         sessionStorage.removeItem("zenway_admin_key_verified")
@@ -475,6 +487,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       setAdminAccessKeyVerified(false)
       await signOut()
+      if (adminRevokeError) {
+        setError(adminRevokeError)
+      }
     }
   }, [signOut])
 
@@ -510,22 +525,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         p_user_id: targetUserId,
       })
 
-      if (rpcErr) {
-        console.warn("[Auth] approve_registration RPC fallback to table update:", rpcErr)
-        const { error: updateErr } = await supabase
-          .from("profiles")
-          .update({
-            registration_status: "approved" as any,
-            registration_rejection_reason: null as any,
-            registration_reviewed_at: new Date().toISOString() as any,
-            registration_reviewed_by: user?.id as any,
-          })
-          .eq("id", targetUserId)
-
-        if (updateErr) throw updateErr
-      }
+      if (rpcErr) throw rpcErr
     },
-    [user]
+    []
   )
 
   // Administrative Action: Reject Registration
@@ -537,22 +539,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         p_rejection_reason: reason,
       })
 
-      if (rpcErr) {
-        console.warn("[Auth] reject_registration RPC fallback to table update:", rpcErr)
-        const { error: updateErr } = await supabase
-          .from("profiles")
-          .update({
-            registration_status: "rejected" as any,
-            registration_rejection_reason: reason as any,
-            registration_reviewed_at: new Date().toISOString() as any,
-            registration_reviewed_by: user?.id as any,
-          })
-          .eq("id", targetUserId)
-
-        if (updateErr) throw updateErr
-      }
+      if (rpcErr) throw rpcErr
     },
-    [user]
+    []
   )
 
   // Administrative Action: Query Registrations with User Details
@@ -566,39 +555,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       )
 
-      if (!rpcErr && rpcData) {
-        return rpcData as AdminRegistrationRecord[]
-      }
-
-      console.warn("[Auth] get_admin_registrations RPC fallback to table query:", rpcErr)
-      let query = supabase
-        .from("profiles")
-        .select(
-          "id, full_name, university_name, role, verification_status, registration_status, registration_rejection_reason, created_at, registration_reviewed_at, registration_reviewed_by"
-        )
-        .order("created_at", { ascending: false })
-      if (statusFilter) {
-        query = query.eq("registration_status" as any, statusFilter)
-      }
-      const { data, error } = await query
-      if (error) throw error
-      return (data || []) as unknown as AdminRegistrationRecord[]
+      if (rpcErr) throw rpcErr
+      return (rpcData ?? []) as AdminRegistrationRecord[]
     },
     []
   )
 
   // Extract JWT claims from current access token
   const jwtClaims = React.useMemo(() => {
-    if (!session?.access_token) return null
-    try {
-      const parts = session.access_token.split(".")
-      if (parts.length >= 2) {
-        return JSON.parse(atob(parts[1]))
-      }
-    } catch {
-      return null
-    }
-    return null
+    return decodeJwtPayload(session?.access_token)
   }, [session])
 
   const jwtRole = jwtClaims?.user_role || (session?.user?.app_metadata as any)?.user_role || null
@@ -607,7 +572,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Computed state helpers
   const isVerified = profile?.verification_status === "verified"
   const isPending = profile?.verification_status === "pending"
-  const isUnverified = profile?.verification_status === "unverified" || !profile?.verification_status
+  const isUnverified =
+    profile?.verification_status === "unverified" || (Boolean(profile) && !profile?.verification_status)
   const isSuspended = profile?.verification_status === "suspended"
   const isAdmin = profile?.role === "admin" || jwtRole === "admin"
 
@@ -690,6 +656,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       latestVerification,
       isLoading,
       error,
+      profileError,
       signUp,
       signIn,
       signOut,
@@ -723,6 +690,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       latestVerification,
       isLoading,
       error,
+      profileError,
       signUp,
       signIn,
       signOut,

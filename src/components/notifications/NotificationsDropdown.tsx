@@ -2,7 +2,6 @@ import { useRouter } from "@/context/RouterContext"
 import {
   useNotifications,
   type NotificationRecord,
-  deduplicateNotifications,
 } from "@/context/NotificationContext"
 import { Button } from "@/components/ui/button"
 import {
@@ -21,7 +20,7 @@ import {
   Check,
 } from "lucide-react"
 
-export { type NotificationRecord, deduplicateNotifications }
+export type { NotificationRecord }
 
 export function NotificationsDropdown() {
   const { navigate } = useRouter()

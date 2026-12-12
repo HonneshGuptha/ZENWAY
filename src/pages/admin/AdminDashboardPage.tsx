@@ -118,35 +118,19 @@ export function AdminDashboardPage() {
   const [isLoadingLocalities, setIsLoadingLocalities] = React.useState(false)
   const [processingLocalityId, setProcessingLocalityId] = React.useState<string | null>(null)
 
-  // Fetch pending verifications for quick queue
+  // Fetch pending verifications for quick queue via active-session-guarded admin RPC
   const fetchPendingVerifications = React.useCallback(async () => {
     try {
-      const { data, error } = await supabase
-        .from("student_verifications")
-        .select(`
-          id,
-          user_id,
-          student_id_number,
-          id_document_path,
-          document_type,
-          status,
-          created_at,
-          profiles:user_id (
-            full_name,
-            email,
-            university_name
-          )
-        `)
-        .eq("status", "pending")
-        .order("created_at", { ascending: false })
-        .limit(5)
+      const { data, error } = await (supabase.rpc as any)("get_admin_verifications", {
+        p_status: "pending",
+      })
 
       if (error) {
         console.warn("[AdminDashboard] Pending verifications error:", error)
         return
       }
 
-      const formatted: PendingVerificationItem[] = (data || []).map((row: any) => ({
+      const formatted: PendingVerificationItem[] = (data || []).slice(0, 5).map((row: any) => ({
         id: row.id,
         user_id: row.user_id,
         student_id_number: row.student_id_number,
@@ -154,9 +138,9 @@ export function AdminDashboardPage() {
         document_type: row.document_type || "student_id",
         status: row.status,
         created_at: row.created_at,
-        full_name: row.profiles?.full_name || "Anonymous Student",
-        email: row.profiles?.email || "—",
-        university_name: row.profiles?.university_name || "Campus Community",
+        full_name: row.full_name || "Anonymous Student",
+        email: row.email || "—",
+        university_name: row.university_name || "Campus Community",
       }))
       setPendingList(formatted)
     } catch (err) {
@@ -170,17 +154,17 @@ export function AdminDashboardPage() {
       const [rentalsRes, ridesRes, carriesRes] = await Promise.allSettled([
         supabase
           .from("rental_requests")
-          .select("id, status, created_at, vehicles(model, vehicle_type)")
+          .select("id, status, created_at, vehicles(title)")
           .order("created_at", { ascending: false })
           .limit(3),
         supabase
           .from("rides")
-          .select("id, status, created_at, origin, destination")
+          .select("id, status, created_at, origin_name, destination_name")
           .order("created_at", { ascending: false })
           .limit(3),
         supabase
           .from("carry_requests")
-          .select("id, status, created_at, item_description, pickup_location, dropoff_location")
+          .select("id, status, created_at, item_title, pickup_location, delivery_location")
           .order("created_at", { ascending: false })
           .limit(3),
       ])
@@ -188,11 +172,11 @@ export function AdminDashboardPage() {
       const list: LiveExchangeItem[] = []
 
       if (rentalsRes.status === "fulfilled" && rentalsRes.value.data) {
-        for (const r of rentalsRes.value.data as any[]) {
+        for (const r of rentalsRes.value.data) {
           list.push({
             id: r.id,
             type: "RENTAL",
-            title: r.vehicles?.model || "Vehicle Rental",
+            title: r.vehicles?.title || "Vehicle Rental",
             subtitle: `Status: ${String(r.status).toUpperCase()}`,
             status: r.status,
             created_at: r.created_at,
@@ -201,11 +185,11 @@ export function AdminDashboardPage() {
       }
 
       if (ridesRes.status === "fulfilled" && ridesRes.value.data) {
-        for (const r of ridesRes.value.data as any[]) {
+        for (const r of ridesRes.value.data) {
           list.push({
             id: r.id,
             type: "CARPOOL",
-            title: `${r.origin} → ${r.destination}`,
+            title: `${r.origin_name} → ${r.destination_name}`,
             subtitle: `Status: ${String(r.status).toUpperCase()}`,
             status: r.status,
             created_at: r.created_at,
@@ -214,12 +198,12 @@ export function AdminDashboardPage() {
       }
 
       if (carriesRes.status === "fulfilled" && carriesRes.value.data) {
-        for (const c of carriesRes.value.data as any[]) {
+        for (const c of carriesRes.value.data) {
           list.push({
             id: c.id,
             type: "CARRY",
-            title: c.item_description || "Package Transport",
-            subtitle: `${c.pickup_location} → ${c.dropoff_location}`,
+            title: c.item_title || "Package Transport",
+            subtitle: `${c.pickup_location} → ${c.delivery_location}`,
             status: c.status,
             created_at: c.created_at,
           })
@@ -323,8 +307,6 @@ export function AdminDashboardPage() {
 
   const fetchStats = React.useCallback(async () => {
     try {
-      setIsLoading(true)
-
       // Direct resilient data queries
       const [
         profsRes,
@@ -379,7 +361,16 @@ export function AdminDashboardPage() {
   }, [fetchPendingVerifications, fetchLiveExchanges, fetchLocalities])
 
   React.useEffect(() => {
-    fetchStats()
+    let ignore = false
+    const run = async () => {
+      if (!ignore) {
+        await fetchStats()
+      }
+    }
+    void run()
+    return () => {
+      ignore = true
+    }
   }, [fetchStats])
 
   // Handle Document Preview
@@ -414,22 +405,7 @@ export function AdminDashboardPage() {
         p_decision: "approved",
       })
 
-      if (error) {
-        await supabase
-          .from("student_verifications")
-          .update({
-            status: "approved",
-            reviewed_at: new Date().toISOString(),
-          })
-          .eq("id", record.id)
-
-        await supabase
-          .from("profiles")
-          .update({
-            verification_status: "verified",
-          })
-          .eq("id", record.user_id)
-      }
+      if (error) throw error
 
       toast.success(`ID verification approved for ${record.full_name}`)
       await fetchStats()
@@ -457,23 +433,7 @@ export function AdminDashboardPage() {
         p_reason: rejectReason.trim(),
       })
 
-      if (error) {
-        await supabase
-          .from("student_verifications")
-          .update({
-            status: "rejected",
-            rejection_reason: rejectReason.trim(),
-            reviewed_at: new Date().toISOString(),
-          })
-          .eq("id", rejectItem.id)
-
-        await supabase
-          .from("profiles")
-          .update({
-            verification_status: "unverified",
-          })
-          .eq("id", rejectItem.user_id)
-      }
+      if (error) throw error
 
       toast.success(`Verification rejected for ${rejectItem.full_name}`)
       setRejectItem(null)
@@ -534,16 +494,9 @@ export function AdminDashboardPage() {
       }
 
       // Execute secure server-side RPC with session verification
-      let { error } = await (supabase.rpc as any)("execute_presentation_clean_slate_reset", {
+      const { error } = await (supabase.rpc as any)("execute_presentation_clean_slate_reset", {
         p_confirmation_token: "RESET",
       })
-
-      if (error) {
-        const fallback = await (supabase.rpc as any)("clean_slate_demo_reset", {
-          p_confirmation_token: "RESET",
-        })
-        error = fallback.error
-      }
 
       if (error) {
         throw error

@@ -8,7 +8,7 @@ interface RouteGuardProps {
 }
 
 export function RouteGuard({ children }: RouteGuardProps) {
-  const { user, profile, isLoading, isVerified, isPending, isUnverified, isSuspended, isAdmin, adminAccessKeyVerified } = useAuth()
+  const { user, profile, profileError, isLoading, isVerified, isPending, isUnverified, isSuspended, isAdmin, adminAccessKeyVerified, refreshProfile } = useAuth()
   const { currentPath, navigate } = useRouter()
 
   const isExchangeRoute =
@@ -75,6 +75,9 @@ export function RouteGuard({ children }: RouteGuardProps) {
 
     // 5. If logged in but attempting an exchange route without being verified
     if (user && isExchangeRoute) {
+      if (profileError && !profile) {
+        return
+      }
       if (isSuspended) {
         navigate("/verification-status", { replace: true })
       } else if (isUnverified) {
@@ -86,6 +89,7 @@ export function RouteGuard({ children }: RouteGuardProps) {
   }, [
     user,
     profile,
+    profileError,
     isLoading,
     currentPath,
     isExchangeRoute,
@@ -104,6 +108,43 @@ export function RouteGuard({ children }: RouteGuardProps) {
   // Initial loading state with smooth MascotLoader (No fake delay, unmounts instantly)
   if (isLoading) {
     return <MascotLoader message="Restoring Campus Session..." fullscreen={true} />
+  }
+
+  // Synchronous render guards: prevent protected components from mounting before authorization/redirect completes
+  if (isAdminRoute && !isAdminLoginRoute && (!user || !isAdmin || !adminAccessKeyVerified)) {
+    return <MascotLoader message="Verifying Admin Access..." fullscreen={true} />
+  }
+
+  if (isAdminLoginRoute && user && isAdmin && adminAccessKeyVerified) {
+    return <MascotLoader message="Opening Admin Portal..." fullscreen={true} />
+  }
+
+  if (!user && (isExchangeRoute || isProtectedUserRoute)) {
+    return <MascotLoader message="Redirecting to Sign In..." fullscreen={true} />
+  }
+
+  if (user && isExchangeRoute && profileError && !profile) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-background text-foreground">
+        <div className="max-w-md w-full rounded-xl border p-6 text-center space-y-4">
+          <h2 className="text-lg font-semibold">Unable to verify your campus profile</h2>
+          <p className="text-sm text-muted-foreground">
+            We could not load your verification status right now. Please try again.
+          </p>
+          <button
+            type="button"
+            onClick={() => void refreshProfile()}
+            className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  if (user && isExchangeRoute && !isVerified) {
+    return <MascotLoader message="Verifying Campus Access..." fullscreen={true} />
   }
 
   return <>{children}</>

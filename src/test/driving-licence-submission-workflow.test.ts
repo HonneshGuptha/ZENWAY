@@ -105,7 +105,7 @@ class MockSupabaseEnvironment {
   storageUpload(
     bucket: string,
     path: string,
-    _file: any
+    _file?: unknown
   ): { error: Error | null } {
     if (!this.currentUser) {
       return { error: new Error("RLS violation: Unauthenticated storage upload") }
@@ -136,8 +136,8 @@ class MockSupabaseEnvironment {
       return { error: new Error(`RLS violation: Cannot upload to submission with status '${dl.status}'. Uploads permitted only for 'draft'.`) }
     }
 
-    // Filename pattern check: ^(front|back)_[a-zA-Z0-9_\-]+\.(jpg|jpeg|png|webp|pdf)$
-    const filePattern = /^(front|back)_[a-zA-Z0-9_\-]+\.(jpg|jpeg|png|webp|pdf)$/i
+    // Filename pattern check: ^(front|back)_[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp|pdf)$
+    const filePattern = /^(front|back)_[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp|pdf)$/i
     if (!filePattern.test(fileName)) {
       return { error: new Error("RLS violation: Filename must match (front|back)_<id>.<ext>") }
     }

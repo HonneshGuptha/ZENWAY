@@ -2,6 +2,7 @@ import * as React from "react"
 import { motion } from "motion/react"
 import { useAuth } from "@/context/AuthContext"
 import { useRouter } from "@/context/RouterContext"
+import { decodeJwtPayload } from "@/utils/jwt"
 import { ZenwayLogo } from "@/components/brand/ZenwayLogo"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -97,12 +98,9 @@ export function LoginPage() {
       let target = redirectTarget
       if (target === "/") {
         try {
-          const parts = data?.session?.access_token?.split(".")
-          if (parts && parts.length >= 2) {
-            const claims = JSON.parse(atob(parts[1]))
-            if (claims.user_role === "admin" || claims.role === "admin") {
-              target = "/admin/registrations"
-            }
+          const claims = decodeJwtPayload(data?.session?.access_token)
+          if (claims && (claims.user_role === "admin" || claims.role === "admin")) {
+            target = "/admin/registrations"
           }
         } catch {
           // fallback to default target
@@ -164,12 +162,14 @@ export function LoginPage() {
       console.error("[Login] Error:", err)
       const msg = err.message || ""
 
-      if (msg.includes("REGISTRATION_PENDING") || msg.includes("Error running hook URI") || msg.includes("custom_access_token_hook")) {
+      if (msg.includes("REGISTRATION_PENDING")) {
         const cleanMsg = msg.replace(/^.*REGISTRATION_PENDING:\s*/, "")
         setPendingApprovalMsg(
-          cleanMsg.includes("hook URI") || cleanMsg.includes("custom_access_token_hook")
-            ? "Your registration is currently pending administrator review and approval. You will receive platform access once an administrator approves your account."
-            : (cleanMsg || "Your registration is currently pending administrator review and approval. You will receive platform access once an administrator approves your account.")
+          cleanMsg || "Your registration is currently pending administrator review and approval. You will receive platform access once an administrator approves your account."
+        )
+      } else if (msg.includes("Error running hook URI") || msg.includes("custom_access_token_hook")) {
+        setErrorMessage(
+          "Sign-in could not be verified by the campus access service. If you recently registered, your account may still be awaiting administrator approval; otherwise please try again."
         )
       } else if (msg.includes("REGISTRATION_REJECTED")) {
         const cleanMsg = msg.replace(/^.*REGISTRATION_REJECTED:\s*/, "")

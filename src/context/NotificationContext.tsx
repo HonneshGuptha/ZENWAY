@@ -146,40 +146,45 @@ function SonnerMascotBridge() {
   return null
 }
 
+interface NotificationState {
+  history: NotificationRecord[]
+  // The first item is active. The rest wait in arrival order.
+  mascots: MascotNotificationItem[]
+  hoverPaused: boolean
+  kicking: boolean
+}
+
+function emptyNotifications(): NotificationState {
+  return { history: [], mascots: [], hoverPaused: false, kicking: false }
+}
+
 export function NotificationProvider({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth()
-  const [notifications, setNotifications] = React.useState<NotificationRecord[]>([])
-  const [unreadCount, setUnreadCount] = React.useState(0)
+  const userId = useAuth().user?.id
+  const session = React.useMemo(() => ({
+    userId,
+    knownIds: new Set<string>(),
+    recentMessages: new Map<string, number>(),
+  }), [userId])
+  const [owned, setOwned] = React.useState(() => ({ session, state: emptyNotifications() }))
+  if (owned.session !== session) {
+    setOwned({ session, state: emptyNotifications() })
+  }
 
-  // Mascot-driven notification queue
-  const [queue, setQueue] = React.useState<MascotNotificationItem[]>([])
-  const [activeNotification, setActiveNotification] = React.useState<MascotNotificationItem | null>(null)
-  const [isHoverPaused, setIsHoverPaused] = React.useState(false)
-  const [isKicking, setIsKicking] = React.useState(false)
-
-  // Track initial load IDs so initial history never triggers mascot kick popups
-  const initialLoadedRef = React.useRef(false)
-  const knownNotificationIds = React.useRef<Set<string>>(new Set())
-  const recentMessagesRef = React.useRef<Map<string, number>>(new Map())
-
-  // Process queue sequentially: only one active at a time
-  React.useEffect(() => {
-    if (!activeNotification && queue.length > 0) {
-      const [nextNotif, ...remaining] = queue
-      setActiveNotification(nextNotif)
-      setQueue(remaining)
-      setIsKicking(false)
-      setIsHoverPaused(false)
-    }
-  }, [activeNotification, queue])
+  // Bind every writer to the login that created it, including asynchronous completions.
+  const update = React.useCallback((change: (state: NotificationState) => NotificationState) => {
+    setOwned(current => current.session === session ? { session, state: change(current.state) } : current)
+  }, [session])
+  const { history: notifications, mascots, hoverPaused: isHoverPaused, kicking: isKicking } = owned.state
+  const activeNotification = mascots[0] ?? null
+  const unreadCount = notifications.filter(n => !n.is_read).length
 
   const fetchNotifications = React.useCallback(async () => {
-    if (!user) return
+    if (!userId) return
     try {
       const { data, error } = await supabase
         .from("notifications")
         .select("id, user_id, type, title, message, data, is_read, created_at")
-        .eq("user_id", user.id)
+        .eq("user_id", userId)
         .order("created_at", { ascending: false })
         .limit(30)
 
@@ -187,35 +192,22 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 
       const list = (data || []) as NotificationRecord[]
       const deduped = deduplicateNotifications(list)
-      setNotifications(deduped)
-      setUnreadCount(deduped.filter((n) => !n.is_read).length)
-
-      for (const n of deduped) {
-        knownNotificationIds.current.add(n.id)
-      }
-      initialLoadedRef.current = true
+      for (const n of deduped) session.knownIds.add(n.id)
+      update(state => ({ ...state, history: deduped }))
     } catch (err) {
       console.error("[Notifications] Fetch error:", err)
     }
-  }, [user])
+  }, [userId, session, update])
 
   // Single authoritatively subscribed Realtime Channel
   React.useEffect(() => {
-    if (!user) {
-      setNotifications([])
-      setUnreadCount(0)
-      setQueue([])
-      setActiveNotification(null)
-      initialLoadedRef.current = false
-      knownNotificationIds.current.clear()
-      recentMessagesRef.current.clear()
-      return
-    }
+    if (!userId) return
+    let subscribed = true
+    queueMicrotask(() => {
+      if (subscribed) void fetchNotifications()
+    })
 
-    // Initial fetch of past history
-    fetchNotifications()
-
-    const channelName = `user-notifs-${user.id}-${Math.random().toString(36).slice(2, 7)}`
+    const channelName = `user-notifs-${userId}-${Math.random().toString(36).slice(2, 7)}`
     const channel = supabase
       .channel(channelName)
       .on(
@@ -224,26 +216,19 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           event: "INSERT",
           schema: "public",
           table: "notifications",
-          filter: `user_id=eq.${user.id}`,
+          filter: `user_id=eq.${userId}`,
         },
         (payload) => {
           const newNotif = payload.new as NotificationRecord
 
-          setNotifications((prev) => {
-            const dedupedList = deduplicateNotifications([newNotif, ...prev])
-            const isAdded = dedupedList.some((n) => n.id === newNotif.id)
-
-            if (isAdded && !newNotif.is_read) {
-              setUnreadCount(dedupedList.filter((n) => !n.is_read).length)
-
-              // Only queue into mascot notification if newly arrived in realtime
-              if (!knownNotificationIds.current.has(newNotif.id)) {
-                knownNotificationIds.current.add(newNotif.id)
-                setQueue((q) => [...q, newNotif])
-              }
-            }
-            return dedupedList
-          })
+          if (!subscribed || newNotif.user_id !== userId) return
+          const showMascot = !newNotif.is_read && !session.knownIds.has(newNotif.id)
+          session.knownIds.add(newNotif.id)
+          update(state => ({
+            ...state,
+            history: deduplicateNotifications([newNotif, ...state.history]),
+            mascots: showMascot ? [...state.mascots, newNotif] : state.mascots,
+          }))
         }
       )
       .on(
@@ -252,15 +237,15 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           event: "UPDATE",
           schema: "public",
           table: "notifications",
-          filter: `user_id=eq.${user.id}`,
+          filter: `user_id=eq.${userId}`,
         },
         (payload) => {
           const updatedNotif = payload.new as NotificationRecord
-          setNotifications((prev) => {
-            const nextList = prev.map((n) => (n.id === updatedNotif.id ? updatedNotif : n))
-            setUnreadCount(nextList.filter((n) => !n.is_read).length)
-            return nextList
-          })
+          if (!subscribed || updatedNotif.user_id !== userId) return
+          update(state => ({
+            ...state,
+            history: state.history.map(n => n.id === updatedNotif.id ? updatedNotif : n),
+          }))
         }
       )
       .subscribe((status) => {
@@ -273,10 +258,11 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     const interval = setInterval(fetchNotifications, 60000)
 
     return () => {
+      subscribed = false
       clearInterval(interval)
       supabase.removeChannel(channel)
     }
-  }, [user, fetchNotifications])
+  }, [userId, session, update, fetchNotifications])
 
   // Mark single as read
   const markAsRead = React.useCallback(async (id: string) => {
@@ -289,54 +275,54 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           .eq("id", id)
       }
 
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
-      )
-      setUnreadCount((c) => Math.max(0, c - 1))
+      update(state => ({
+        ...state,
+        history: state.history.map(n => n.id === id ? { ...n, is_read: true } : n),
+      }))
     } catch (err) {
       console.error("[Notifications] Mark read error:", err)
     }
-  }, [])
+  }, [update])
 
   // Mark all as read
   const markAllAsRead = React.useCallback(async () => {
-    if (!user) return
+    if (!userId) return
     try {
       await supabase
         .from("notifications")
         .update({ is_read: true })
-        .eq("user_id", user.id)
+        .eq("user_id", userId)
         .eq("is_read", false)
 
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })))
-      setUnreadCount(0)
+      update(state => ({ ...state, history: state.history.map(n => ({ ...n, is_read: true })) }))
     } catch (err) {
       console.error("[Notifications] Mark all read error:", err)
     }
-  }, [user])
+  }, [userId, update])
 
   // Explicit mascot notification queueing
   const queueMascotNotification = React.useCallback((notif: MascotNotificationItem) => {
+    if (!userId || (notif.user_id !== userId && notif.user_id !== "local")) return
     // Deduplication check by ID
     if (!notif.id) {
       notif.id = `mascot-toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
     }
-    if (knownNotificationIds.current.has(notif.id)) {
+    if (session.knownIds.has(notif.id)) {
       return
     }
 
     // Debounce duplicate identical notifications within 1.5s
     const dedupeKey = `${notif.title}:${notif.message}:${notif.type}`
     const now = Date.now()
-    const lastSeen = recentMessagesRef.current.get(dedupeKey)
+    const lastSeen = session.recentMessages.get(dedupeKey)
     if (lastSeen && now - lastSeen < 1500) {
       return
     }
-    recentMessagesRef.current.set(dedupeKey, now)
-    knownNotificationIds.current.add(notif.id)
+    session.recentMessages.set(dedupeKey, now)
+    session.knownIds.add(notif.id)
 
-    setQueue((q) => [...q, notif])
-  }, [])
+    update(state => ({ ...state, mascots: [...state.mascots, notif] }))
+  }, [userId, session, update])
 
   // Clean explicit helper for local action confirmations
   const showMascotNotification = React.useCallback(
@@ -351,7 +337,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       const id = `mascot-toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
       queueMascotNotification({
         id,
-        user_id: user?.id || "local",
+        user_id: userId || "local",
         type,
         title,
         message,
@@ -363,24 +349,25 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
         durationMs,
       })
     },
-    [user, queueMascotNotification]
+    [userId, queueMascotNotification]
   )
 
   // Start kick exit sequence
   const triggerKickDismiss = React.useCallback(() => {
-    if (isKicking) return
-    setIsKicking(true)
-  }, [isKicking])
+    update(state => ({ ...state, kicking: true }))
+  }, [update])
 
-  // Complete and remove active notification from screen
+  const setIsHoverPaused = React.useCallback((paused: boolean) => {
+    update(state => ({ ...state, hoverPaused: paused }))
+  }, [update])
+
   const dismissActiveNotification = React.useCallback(() => {
-    if (activeNotification) {
-      markAsRead(activeNotification.id).catch(() => {})
-    }
-    setActiveNotification(null)
-    setIsKicking(false)
-    setIsHoverPaused(false)
-  }, [activeNotification, markAsRead])
+    if (!activeNotification) return
+    void markAsRead(activeNotification.id)
+    update(state => state.mascots[0] === activeNotification
+      ? { ...state, mascots: state.mascots.slice(1), kicking: false, hoverPaused: false }
+      : state)
+  }, [activeNotification, markAsRead, update])
 
   const value = React.useMemo(
     () => ({
@@ -409,6 +396,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       showMascotNotification,
       dismissActiveNotification,
       isHoverPaused,
+      setIsHoverPaused,
       isKicking,
       triggerKickDismiss,
     ]
@@ -416,7 +404,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 
   return (
     <NotificationContext.Provider value={value}>
-      <SonnerMascotBridge />
+      {userId && <SonnerMascotBridge key={userId} />}
       {children}
     </NotificationContext.Provider>
   )

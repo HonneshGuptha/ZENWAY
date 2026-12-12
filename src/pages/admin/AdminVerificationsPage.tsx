@@ -217,7 +217,6 @@ export function AdminVerificationsPage() {
   // Fetch Student Verifications (Preserved from original implementation)
   const fetchStudentVerifications = React.useCallback(async () => {
     try {
-      setIsLoading(true)
       const { data, error } = await (supabase.rpc as any)("get_admin_verifications", {
         p_status: studentStatusFilter === "all" ? null : studentStatusFilter,
       })
@@ -280,22 +279,7 @@ export function AdminVerificationsPage() {
   // Fetch Vehicles
   const fetchVehicles = React.useCallback(async () => {
     try {
-      setIsLoading(true)
-      const { data, error } = await supabase
-        .from("vehicles")
-        .select(`
-          id, owner_id, title, type, ev_speed_class, ev_exemption_verified,
-          transmission_type, registration_number, is_registered_owner,
-          rc_document_path, rc_status, insurance_policy_number,
-          insurance_document_path, insurance_expiry_date, insurance_use_type,
-          insurance_suitability_status, insurance_status, puc_exempt,
-          puc_document_path, puc_expiry_date, puc_status,
-          authorization_document_path, authorization_status,
-          document_verification_status, grandfather_expires_at,
-          document_rejection_reason, verified_at,
-          owner:profiles!vehicles_owner_id_fkey(id, full_name, university_name)
-        `)
-        .order("created_at", { ascending: false })
+      const { data, error } = await (supabase.rpc as any)("get_admin_vehicle_verifications")
 
       if (error) throw error
       setVehicles((data as unknown as VehicleRecord[]) || [])
@@ -310,7 +294,6 @@ export function AdminVerificationsPage() {
   // Fetch Renter DLs
   const fetchRenterDLs = React.useCallback(async () => {
     try {
-      setIsLoading(true)
       const { data, error } = await supabase
         .from("renter_driving_licences")
         .select(`
@@ -335,7 +318,6 @@ export function AdminVerificationsPage() {
   // Fetch Audit Logs
   const fetchAuditLogs = React.useCallback(async () => {
     try {
-      setIsLoading(true)
       const { data, error } = await (supabase.rpc as any)("get_admin_verification_audit_logs", {
         p_limit: 100,
         p_offset: 0,
@@ -353,22 +335,29 @@ export function AdminVerificationsPage() {
 
   // Master fetch per tab
   React.useEffect(() => {
-    if (mainTab === "students") {
-      fetchStudentVerifications()
-    } else if (mainTab === "vehicles") {
-      fetchVehicles()
-    } else if (mainTab === "renters") {
-      fetchRenterDLs()
-    } else if (mainTab === "expiries") {
-      fetchVehicles()
-      fetchRenterDLs()
-    } else if (mainTab === "audit") {
-      fetchAuditLogs()
+    let ignore = false
+    const run = async () => {
+      if (ignore) return
+      if (mainTab === "students") {
+        await fetchStudentVerifications()
+      } else if (mainTab === "vehicles") {
+        await fetchVehicles()
+      } else if (mainTab === "renters") {
+        await fetchRenterDLs()
+      } else if (mainTab === "expiries") {
+        await Promise.all([fetchVehicles(), fetchRenterDLs()])
+      } else if (mainTab === "audit") {
+        await fetchAuditLogs()
+      }
+    }
+    void run()
+    return () => {
+      ignore = true
     }
   }, [mainTab, fetchStudentVerifications, fetchVehicles, fetchRenterDLs, fetchAuditLogs])
 
   // Short-lived signed URL generator (10-minute admin preview with 30s buffer)
-  const getSignedUrl = async (bucket: string, path: string): Promise<string | null> => {
+  const getSignedUrl = React.useCallback(async (bucket: string, path: string): Promise<string | null> => {
     if (!path) return null
     const cacheKey = `${bucket}:${path}`
     const cached = signedUrls[cacheKey]
@@ -387,7 +376,7 @@ export function AdminVerificationsPage() {
       console.error("Signed URL error:", err)
       return null
     }
-  }
+  }, [signedUrls])
 
   // Student ID Preview
   const handleViewStudentDocument = async (record: StudentVerificationRecord) => {

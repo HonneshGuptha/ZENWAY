@@ -60,21 +60,19 @@ export function MascotNotificationToast() {
   } = useNotifications()
 
   const { navigate } = useRouter()
-  const [reducedMotion, setReducedMotion] = React.useState(false)
+  const [reducedMotion] = React.useState(() => prefersReducedMotion())
   const [timeLeft, setTimeLeft] = React.useState(5000)
   const totalDuration = activeMascotNotification?.durationMs || 5000
 
-  // Detect reduced motion preference
-  React.useEffect(() => {
-    setReducedMotion(prefersReducedMotion())
-  }, [])
-
-  // Reset timer on new notification
-  React.useEffect(() => {
+  // Reset timer on new notification during render
+  const [syncedNotificationId, setSyncedNotificationId] = React.useState<string | null>(null)
+  const currentNotifId = activeMascotNotification?.id ?? null
+  if (currentNotifId !== syncedNotificationId) {
+    setSyncedNotificationId(currentNotifId)
     if (activeMascotNotification) {
       setTimeLeft(totalDuration)
     }
-  }, [activeMascotNotification, totalDuration])
+  }
 
   // Count down unless paused or kicking
   React.useEffect(() => {
@@ -84,7 +82,6 @@ export function MascotNotificationToast() {
       setTimeLeft((prev) => {
         if (prev <= 100) {
           clearInterval(interval)
-          triggerKickDismiss()
           return 0
         }
         return prev - 100
@@ -92,7 +89,14 @@ export function MascotNotificationToast() {
     }, 100)
 
     return () => clearInterval(interval)
-  }, [activeMascotNotification, isHoverPaused, isKicking, triggerKickDismiss])
+  }, [activeMascotNotification, isHoverPaused, isKicking])
+
+  // Trigger kick-dismiss outside setTimeLeft updater to avoid cross-component setState during render
+  React.useEffect(() => {
+    if (activeMascotNotification && !isKicking && timeLeft <= 0) {
+      triggerKickDismiss()
+    }
+  }, [activeMascotNotification, isKicking, timeLeft, triggerKickDismiss])
 
   // Listen for Escape key
   React.useEffect(() => {

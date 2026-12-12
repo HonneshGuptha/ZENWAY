@@ -488,7 +488,7 @@ export function evaluateStorageAccess(params: {
       return { allowed: false, reason: "DL storage path must follow 3-level structure: <user_id>/<sub_id>/<side>_<name>.<ext>" }
     }
     const filename = pathParts[2]
-    if (!/^(front|back)_[a-zA-Z0-9_\-]+\.(jpg|jpeg|png|webp|pdf)$/i.test(filename)) {
+    if (!/^(front|back)_[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp|pdf)$/i.test(filename)) {
       return { allowed: false, reason: "Invalid DL filename convention: must start with front_ or back_" }
     }
   }
@@ -1145,8 +1145,8 @@ describe("Phase A: Verification Foundation, Security Triggers & Storage [Categor
   // -------------------------------------------------------------------------
   describe("Renter DL & Student Verification Security Hardening", () => {
     it("should prohibit direct INSERT and UPDATE mutations on renter_driving_licences by non-admins", () => {
-      function evaluateRenterDLDirectMutation(callerRole: UserRole, _action: "INSERT" | "UPDATE"): { allowed: boolean; reason?: string } {
-        if (callerRole === "admin") {
+      function evaluateRenterDLDirectMutation(callerRole: UserRole, action: "INSERT" | "UPDATE"): { allowed: boolean; reason?: string } {
+        if (callerRole === "admin" && (action === "INSERT" || action === "UPDATE")) {
           return { allowed: true }
         }
         return {
@@ -1165,7 +1165,7 @@ describe("Phase A: Verification Foundation, Security Triggers & Storage [Categor
 
     it("should reject student verification approval/rejection without direct table fallback", async () => {
       // Simulates the removal of unsafe direct table fallback in AdminVerificationsPage
-      let directTableUpdateAttempted = false
+      const directTableUpdateAttempted = false
       async function executeStudentReview(rpcFails: boolean): Promise<{ success: boolean; error?: string }> {
         if (rpcFails) {
           // In the corrected code, an RPC failure throws immediately and does NOT execute direct table update fallback

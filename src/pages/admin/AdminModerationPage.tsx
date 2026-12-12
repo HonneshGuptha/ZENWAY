@@ -49,7 +49,6 @@ export function AdminModerationPage() {
 
   const fetchItems = React.useCallback(async () => {
     try {
-      setIsLoading(true)
       if (activeTab === "vehicle") {
         const { data, error } = await supabase
           .from("vehicles")
@@ -84,7 +83,16 @@ export function AdminModerationPage() {
   }, [activeTab])
 
   React.useEffect(() => {
-    fetchItems()
+    let ignore = false
+    const run = async () => {
+      if (!ignore) {
+        await fetchItems()
+      }
+    }
+    void run()
+    return () => {
+      ignore = true
+    }
   }, [fetchItems])
 
   const handleConfirmModeration = async () => {
@@ -104,15 +112,7 @@ export function AdminModerationPage() {
       })
 
       if (error) {
-        console.warn("[AdminModeration] admin_moderate_listing RPC fallback to direct tables:", error)
-        const nextStatus = moderationTarget.action === "pause" ? "paused" : "cancelled"
-        if (moderationTarget.entityType === "vehicle") {
-          await supabase.from("vehicles").update({ status: nextStatus as any }).eq("id", moderationTarget.id)
-        } else if (moderationTarget.entityType === "ride") {
-          await supabase.from("rides").update({ status: nextStatus as any }).eq("id", moderationTarget.id)
-        } else if (moderationTarget.entityType === "carry") {
-          await supabase.from("carry_requests").update({ status: nextStatus as any }).eq("id", moderationTarget.id)
-        }
+        throw error
       }
 
       toast.success(`Listing successfully moderated (${moderationTarget.action})`)

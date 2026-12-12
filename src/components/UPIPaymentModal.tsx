@@ -21,13 +21,18 @@ export const UPIPaymentModal: React.FC<UPIPaymentModalProps> = ({
   payeeUpi,
   payeeName = "Student Peer",
   amount,
-  txId: _txId,
   isPayer = false,
   onReportPaid,
 }) => {
   const [utrRef, setUtrRef] = React.useState("")
   const [isSubmittingReport, setIsSubmittingReport] = React.useState(false)
   const [hasReportedInModal, setHasReportedInModal] = React.useState(false)
+
+  const handleClose = () => {
+    setUtrRef("")
+    setHasReportedInModal(false)
+    onClose()
+  }
 
   if (!isOpen) return null
 
@@ -57,7 +62,7 @@ export const UPIPaymentModal: React.FC<UPIPaymentModalProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          onClick={onClose}
+          onClick={handleClose}
           className="fixed inset-0"
         />
 
@@ -77,7 +82,7 @@ export const UPIPaymentModal: React.FC<UPIPaymentModalProps> = ({
 
           {/* Top Close Icon Button */}
           <button
-            onClick={onClose}
+            onClick={handleClose}
             type="button"
             aria-label="Close"
             className="absolute top-4 right-4 text-muted-foreground hover:text-foreground transition-colors p-1.5 rounded-full hover:bg-muted/60 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -223,7 +228,7 @@ export const UPIPaymentModal: React.FC<UPIPaymentModalProps> = ({
           <motion.button
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
-            onClick={onClose}
+            onClick={handleClose}
             type="button"
             className="w-full py-2.5 px-4 bg-primary hover:bg-primary/95 text-primary-foreground text-sm font-semibold rounded-2xl shadow-md transition-all cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-center justify-center gap-1.5 mt-1"
           >

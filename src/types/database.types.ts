@@ -1032,6 +1032,9 @@ export type Database = {
           ev_speed_class: string | null
           grandfather_expires_at: string | null
           hourly_rate: number | null
+          admin_moderated: boolean
+          moderated_at: string | null
+          moderated_by: string | null
           id: string
           insurance_document_path: string | null
           insurance_expiry_date: string | null
@@ -1073,6 +1076,9 @@ export type Database = {
           ev_speed_class?: string | null
           grandfather_expires_at?: string | null
           hourly_rate?: number | null
+          admin_moderated?: boolean
+          moderated_at?: string | null
+          moderated_by?: string | null
           id?: string
           insurance_document_path?: string | null
           insurance_expiry_date?: string | null
@@ -1114,6 +1120,9 @@ export type Database = {
           ev_speed_class?: string | null
           grandfather_expires_at?: string | null
           hourly_rate?: number | null
+          admin_moderated?: boolean
+          moderated_at?: string | null
+          moderated_by?: string | null
           id?: string
           insurance_document_path?: string | null
           insurance_expiry_date?: string | null
@@ -1403,6 +1412,18 @@ export type Database = {
         Args: { p_request_id: string; p_service: string }
         Returns: Json
       }
+      confirm_payment_received: {
+        Args: { p_request_id: string; p_service: string }
+        Returns: boolean
+      }
+      report_payment_sent: {
+        Args: {
+          p_request_id: string
+          p_service: string
+          p_utr_reference?: string | null
+        }
+        Returns: boolean
+      }
       create_audit_log: {
         Args: {
           p_action: string
@@ -1656,6 +1677,7 @@ export type Database = {
         | "ride_cancelled"
         | "carry_offer_received"
         | "carry_offer_accepted"
+        | "carry_offer_rejected"
         | "carry_in_transit"
         | "carry_delivered"
         | "verification_submitted"
@@ -1663,6 +1685,8 @@ export type Database = {
         | "verification_rejected"
         | "review_received"
         | "system_announcement"
+        | "payment_reported"
+        | "payment_settled"
       package_size: "envelope" | "small_box" | "backpack" | "medium_box"
       registration_approval_status: "pending" | "approved" | "rejected"
       rental_request_status:
@@ -1672,7 +1696,12 @@ export type Database = {
         | "active"
         | "completed"
         | "cancelled"
-      ride_request_status: "pending" | "accepted" | "rejected" | "cancelled"
+      ride_request_status:
+        | "pending"
+        | "accepted"
+        | "rejected"
+        | "cancelled"
+        | "completed"
       ride_status: "scheduled" | "in_progress" | "completed" | "cancelled"
       user_role: "student" | "admin"
       vehicle_type: "bicycle" | "e_scooter" | "car" | "motorcycle"
@@ -1841,6 +1870,7 @@ export const Constants = {
         "ride_cancelled",
         "carry_offer_received",
         "carry_offer_accepted",
+        "carry_offer_rejected",
         "carry_in_transit",
         "carry_delivered",
         "verification_submitted",
@@ -1848,6 +1878,8 @@ export const Constants = {
         "verification_rejected",
         "review_received",
         "system_announcement",
+        "payment_reported",
+        "payment_settled",
       ],
       package_size: ["envelope", "small_box", "backpack", "medium_box"],
       registration_approval_status: ["pending", "approved", "rejected"],
@@ -1859,7 +1891,7 @@ export const Constants = {
         "completed",
         "cancelled",
       ],
-      ride_request_status: ["pending", "accepted", "rejected", "cancelled"],
+      ride_request_status: ["pending", "accepted", "rejected", "cancelled", "completed"],
       ride_status: ["scheduled", "in_progress", "completed", "cancelled"],
       user_role: ["student", "admin"],
       vehicle_type: ["bicycle", "e_scooter", "car", "motorcycle"],

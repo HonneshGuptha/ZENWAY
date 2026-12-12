@@ -1,5 +1,6 @@
 import * as React from "react"
-import { CampusMap, CAMPUS_LANDMARKS, type CampusLocation } from "./CampusMap"
+import { CampusMap } from "./CampusMap"
+import { CAMPUS_LANDMARKS, type CampusLocation } from "@/constants/campus"
 import {
   Dialog,
   DialogContent,
@@ -11,6 +12,22 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { MapPin, Search, Check, Compass } from "lucide-react"
+
+function resolveDefaultLocation(name: string): CampusLocation {
+  if (name) {
+    const match = CAMPUS_LANDMARKS.find((l) =>
+      l.name.toLowerCase().includes(name.toLowerCase())
+    )
+    if (match) return match
+    return {
+      name,
+      lat: 13.0304,
+      lng: 77.5649,
+      category: "general",
+    }
+  }
+  return CAMPUS_LANDMARKS[0]
+}
 
 interface LocationPickerModalProps {
   isOpen: boolean
@@ -28,28 +45,23 @@ export function LocationPickerModal({
   initialLocationName = "",
 }: LocationPickerModalProps) {
   const [search, setSearch] = React.useState("")
-  const [selected, setSelected] = React.useState<CampusLocation | null>(null)
+  const currentKey = `${isOpen}:${initialLocationName}`
+  const [syncedState, setSyncedState] = React.useState<{ key: string; location: CampusLocation }>(() => ({
+    key: currentKey,
+    location: resolveDefaultLocation(initialLocationName),
+  }))
 
-  // Find match or default
-  React.useEffect(() => {
-    if (initialLocationName) {
-      const match = CAMPUS_LANDMARKS.find((l) =>
-        l.name.toLowerCase().includes(initialLocationName.toLowerCase())
-      )
-      if (match) {
-        setSelected(match)
-      } else {
-        setSelected({
-          name: initialLocationName,
-          lat: 13.0304,
-          lng: 77.5649,
-          category: "general",
-        })
-      }
-    } else {
-      setSelected(CAMPUS_LANDMARKS[0])
-    }
-  }, [initialLocationName, isOpen])
+  if (syncedState.key !== currentKey) {
+    setSyncedState({
+      key: currentKey,
+      location: resolveDefaultLocation(initialLocationName),
+    })
+  }
+
+  const selected = syncedState.location
+  const setSelected = (loc: CampusLocation) => {
+    setSyncedState({ key: currentKey, location: loc })
+  }
 
   const filteredLandmarks = CAMPUS_LANDMARKS.filter((l) =>
     l.name.toLowerCase().includes(search.toLowerCase())
