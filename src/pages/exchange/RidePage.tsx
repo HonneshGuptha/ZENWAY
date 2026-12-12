@@ -122,6 +122,9 @@ interface RideRequestItem {
   }
 }
 
+// The SDK reuses channels by topic until asynchronous removal finishes.
+let rideBrowseChannelCleanup: Promise<unknown> = Promise.resolve()
+
 export function RidePage() {
   const { user, isVerified } = useAuth()
   const { navigate } = useRouter()
@@ -207,7 +210,9 @@ export function RidePage() {
   })
 
   // Fetch Available Rides
-  const fetchRides = React.useCallback(async () => {
+  const rideFeedRequest = React.useRef(0)
+  const fetchRides = React.useCallback(async (background = false) => {
+    const request = ++rideFeedRequest.current
     try {
       const { data, error } = await supabase
         .from("rides")
@@ -229,13 +234,17 @@ export function RidePage() {
         driver: Array.isArray(r.driver) ? r.driver[0] : r.driver,
       }))
 
+      if (request !== rideFeedRequest.current) return
       setRides(deduplicateById(formatted))
+      setFetchError(null)
     } catch (err: any) {
+      if (request !== rideFeedRequest.current) return
       console.error("[RidePage] Fetch rides error:", err)
+      if (background) return
       setFetchError(err.message || "Failed to load carpools.")
       toast.error(err.message || "Failed to load carpools.")
     } finally {
-      setIsLoading(false)
+      if (request === rideFeedRequest.current) setIsLoading(false)
     }
   }, [])
 
@@ -333,6 +342,45 @@ export function RidePage() {
       ignore = true
     }
   }, [fetchRides, fetchApprovedHubs, fetchUserRides, user])
+
+  React.useEffect(() => {
+    if (!user?.id || !isVerified || activeTab !== "browse") return
+
+    let active = true
+    let refreshTimer: number | undefined
+    const scheduleRefresh = () => {
+      if (!active || document.hidden || refreshTimer !== undefined) return
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = undefined
+        if (active && !document.hidden) void fetchRides(true)
+      }, 200)
+    }
+
+    const subscription = rideBrowseChannelCleanup.then(() => {
+      if (!active) return
+      return supabase
+        .channel("ride-browse", { config: { private: true } })
+        .on("broadcast", { event: "changed" }, scheduleRefresh)
+        .subscribe(status => {
+          if (status === "SUBSCRIBED") scheduleRefresh()
+        })
+    })
+
+    document.addEventListener("visibilitychange", scheduleRefresh)
+    const fallback = window.setInterval(scheduleRefresh, 60_000)
+
+    return () => {
+      active = false
+      window.clearTimeout(refreshTimer)
+      window.clearInterval(fallback)
+      document.removeEventListener("visibilitychange", scheduleRefresh)
+      rideBrowseChannelCleanup = subscription.then(channel => {
+        if (channel) return supabase.removeChannel(channel)
+      }).catch(error => {
+        console.error("[RidePage] Browse Realtime cleanup error:", error)
+      })
+    }
+  }, [activeTab, fetchRides, isVerified, user?.id])
 
   // Student Hub Suggestion Handler
   const handleSuggestHub = async (e?: React.FormEvent) => {
@@ -891,7 +939,7 @@ export function RidePage() {
               title="Failed to load scheduled rides"
               description={fetchError}
               actionLabel="Try Again"
-              onAction={fetchRides}
+              onAction={() => void fetchRides()}
             />
           ) : rides.length === 0 ? (
             <EmptyState
