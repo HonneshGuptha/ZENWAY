@@ -123,10 +123,11 @@ interface RideRequestItem {
 }
 
 // The SDK reuses channels by topic until asynchronous removal finishes.
-let rideBrowseChannelCleanup: Promise<unknown> = Promise.resolve()
+let rideChannelCleanup: Promise<unknown> = Promise.resolve()
 
 export function RidePage() {
   const { user, isVerified } = useAuth()
+  const userId = user?.id
   const { navigate } = useRouter()
 
   const [activeTab, setActiveTab] = React.useState<"browse" | "manage">("browse")
@@ -249,8 +250,10 @@ export function RidePage() {
   }, [])
 
   // Fetch User's Published Rides & Requests (Concurrent Execution)
+  const rideManageRequest = React.useRef(0)
   const fetchUserRides = React.useCallback(async () => {
-    if (!user) return
+    if (!userId) return
+    const request = ++rideManageRequest.current
     try {
       // Concurrently query my published rides and sent seat requests
       const [myRidesRes, sentDataRes] = await Promise.all([
@@ -260,7 +263,7 @@ export function RidePage() {
             id, driver_id, origin_name, destination_name, departure_time,
             available_seats, price_per_seat, notes, status, created_at
           `)
-          .eq("driver_id", user.id)
+          .eq("driver_id", userId)
           .order("created_at", { ascending: false }),
         supabase
           .from("ride_requests")
@@ -270,22 +273,23 @@ export function RidePage() {
             ride:rides(origin_name, destination_name, departure_time, price_per_seat, available_seats, driver_id, driver:public_profiles!rides_driver_id_fkey(full_name, upi_id)),
             passenger:public_profiles!ride_requests_passenger_id_fkey(full_name, university_name, upi_id)
           `)
-          .eq("passenger_id", user.id)
+          .eq("passenger_id", userId)
           .order("created_at", { ascending: false }),
       ])
 
+      if (myRidesRes.error) throw myRidesRes.error
+      if (sentDataRes.error) throw sentDataRes.error
       const myRides = myRidesRes.data || []
       const formattedMyRides: RideWithDriver[] = myRides.map((r: any) => ({
         ...r,
         pickup: r.origin_name,
         destination: r.destination_name,
       }))
-      setMyPublishedRides(deduplicateById(formattedMyRides))
-      setMySentRequests(deduplicateById((sentDataRes.data || []) as any))
 
       const myRideIds = myRides.map((r) => r.id)
+      let incoming: RideRequestItem[] = []
       if (myRideIds.length > 0) {
-        const { data: incomingData } = await supabase
+        const { data: incomingData, error } = await supabase
           .from("ride_requests")
           .select(`
             id, ride_id, passenger_id, seats_requested, total_price, pickup_note, status,
@@ -296,14 +300,18 @@ export function RidePage() {
           .in("ride_id", myRideIds)
           .order("created_at", { ascending: false })
 
-        setIncomingRequests(deduplicateById((incomingData || []) as any))
-      } else {
-        setIncomingRequests([])
+        if (error) throw error
+        incoming = (incomingData || []) as unknown as RideRequestItem[]
       }
+
+      if (request !== rideManageRequest.current) return
+      setMyPublishedRides(deduplicateById(formattedMyRides))
+      setMySentRequests(deduplicateById((sentDataRes.data || []) as any))
+      setIncomingRequests(deduplicateById(incoming))
     } catch (err: any) {
       console.error("[RidePage] Fetch user rides error:", err)
     }
-  }, [user])
+  }, [userId])
 
   // Fetch Approved Hubs (Falling back to POPULAR_LOCALITIES if query fails)
   const fetchApprovedHubs = React.useCallback(async () => {
@@ -344,7 +352,10 @@ export function RidePage() {
   }, [fetchRides, fetchApprovedHubs, fetchUserRides, user])
 
   React.useEffect(() => {
-    if (!user?.id || !isVerified || activeTab !== "browse") return
+    if (!userId || !isVerified) return
+
+    const topic = activeTab === "browse" ? "ride-browse" : "ride-manage:" + userId
+    const refresh = activeTab === "browse" ? () => fetchRides(true) : fetchUserRides
 
     let active = true
     let refreshTimer: number | undefined
@@ -352,14 +363,14 @@ export function RidePage() {
       if (!active || document.hidden || refreshTimer !== undefined) return
       refreshTimer = window.setTimeout(() => {
         refreshTimer = undefined
-        if (active && !document.hidden) void fetchRides(true)
+        if (active && !document.hidden) void refresh()
       }, 200)
     }
 
-    const subscription = rideBrowseChannelCleanup.then(() => {
+    const subscription = rideChannelCleanup.then(() => {
       if (!active) return
       return supabase
-        .channel("ride-browse", { config: { private: true } })
+        .channel(topic, { config: { private: true } })
         .on("broadcast", { event: "changed" }, scheduleRefresh)
         .subscribe(status => {
           if (status === "SUBSCRIBED") scheduleRefresh()
@@ -374,13 +385,13 @@ export function RidePage() {
       window.clearTimeout(refreshTimer)
       window.clearInterval(fallback)
       document.removeEventListener("visibilitychange", scheduleRefresh)
-      rideBrowseChannelCleanup = subscription.then(channel => {
+      rideChannelCleanup = subscription.then(channel => {
         if (channel) return supabase.removeChannel(channel)
       }).catch(error => {
-        console.error("[RidePage] Browse Realtime cleanup error:", error)
+        console.error("[RidePage] Realtime cleanup error:", error)
       })
     }
-  }, [activeTab, fetchRides, isVerified, user?.id])
+  }, [activeTab, fetchRides, fetchUserRides, isVerified, userId])
 
   // Student Hub Suggestion Handler
   const handleSuggestHub = async (e?: React.FormEvent) => {
@@ -778,7 +789,7 @@ export function RidePage() {
             <span>Campus Carpools & Seat Sharing</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-1">
-            RIDE — Peer Carpooling
+            RIDE - Peer Carpooling
           </h1>
           <p className="text-xs text-muted-foreground mt-0.5">
             Share rides and split commute costs between university residence halls, metro hubs, and campus gates.
@@ -985,7 +996,7 @@ export function RidePage() {
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                               <span>{ride.origin_name}</span>
-                              <span className="text-muted-foreground">→</span>
+                              <span className="text-muted-foreground"></span>
                               <span className="text-primary">{ride.destination_name}</span>
                             </div>
                             {rideDir === "to_college" && (
@@ -1017,7 +1028,7 @@ export function RidePage() {
                       {/* Price contribution */}
                       <div className="flex items-baseline justify-between pt-1">
                         <div>
-                          <span className="text-lg font-bold text-foreground">₹{ride.price_per_seat}</span>
+                          <span className="text-lg font-bold text-foreground">?{ride.price_per_seat}</span>
                           <span className="text-[11px] text-muted-foreground font-medium"> /seat</span>
                         </div>
                       </div>
@@ -1048,7 +1059,7 @@ export function RidePage() {
                           )}
                           <button
                             type="button"
-                            onClick={() => setReportTarget({ id: ride.id, title: `${ride.origin_name} → ${ride.destination_name}`, type: "ride" })}
+                            onClick={() => setReportTarget({ id: ride.id, title: `${ride.origin_name}  ${ride.destination_name}`, type: "ride" })}
                             className="text-muted-foreground/70 hover:text-destructive transition-colors cursor-pointer p-0.5"
                             title="Report this carpool"
                           >
@@ -1126,7 +1137,7 @@ export function RidePage() {
                           <div className="space-y-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <CardTitle className="text-sm font-semibold">
-                                {ride.origin_name} → {ride.destination_name}
+                                {ride.origin_name}  {ride.destination_name}
                               </CardTitle>
                               {rideDir === "to_college" && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20">
@@ -1150,7 +1161,7 @@ export function RidePage() {
                       </CardHeader>
                     <CardContent className="p-4 pt-1 space-y-1 text-xs text-muted-foreground">
                       <p>Remaining seats: <span className="font-semibold text-foreground">{ride.available_seats}</span></p>
-                      <p>Price contribution: <span className="font-semibold text-foreground">₹{ride.price_per_seat}</span></p>
+                      <p>Price contribution: <span className="font-semibold text-foreground">?{ride.price_per_seat}</span></p>
                     </CardContent>
                     <CardFooter className="p-4 pt-2 border-t border-border/60 flex items-center justify-end gap-2">
                       {ride.status === "scheduled" && (
@@ -1197,7 +1208,7 @@ export function RidePage() {
                             <StatusBadge status={evalState.isFullyCompleted ? "completed" : req.status} showIcon />
                           </div>
                           <p className="text-muted-foreground text-[11px]">
-                            Route: {req.ride?.origin_name} → {req.ride?.destination_name}
+                            Route: {req.ride?.origin_name}  {req.ride?.destination_name}
                           </p>
                           {req.pickup_note && <p className="italic text-muted-foreground text-[11px]">"{req.pickup_note}"</p>}
                           {(req.status === "accepted" || evalState.isFullyCompleted) && (
@@ -1229,7 +1240,7 @@ export function RidePage() {
                               </Button>
                             ) : (
                               <span className="text-[11px] text-muted-foreground italic">
-                                Drop-off confirmed • Awaiting passenger
+                                Drop-off confirmed  Awaiting passenger
                               </span>
                             )}
                             <Button
@@ -1337,7 +1348,7 @@ export function RidePage() {
                           <div className="space-y-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <CardTitle className="text-sm font-semibold">
-                                {req.ride?.origin_name} → {req.ride?.destination_name}
+                                {req.ride?.origin_name}  {req.ride?.destination_name}
                               </CardTitle>
                               {rideDir === "to_college" && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20">
@@ -1361,7 +1372,7 @@ export function RidePage() {
                       </CardHeader>
                     <CardContent className="p-4 pt-1 space-y-1 text-xs text-muted-foreground">
                       <p>Seats booked: <span className="font-semibold text-foreground">{req.seats_requested}</span></p>
-                      <p>Cost contribution: <span className="font-semibold text-foreground">₹{bookedAmount}</span></p>
+                      <p>Cost contribution: <span className="font-semibold text-foreground">?{bookedAmount}</span></p>
                       {(req.status === "accepted" || evalState.isFullyCompleted) && (
                         <ContactHandoffCard
                           service="ride"
@@ -1405,7 +1416,7 @@ export function RidePage() {
                             </Button>
                           ) : (
                             <span className="text-[11px] text-muted-foreground italic">
-                              Completion confirmed • Awaiting driver
+                              Completion confirmed  Awaiting driver
                             </span>
                           )}
                           <Button
@@ -1424,7 +1435,7 @@ export function RidePage() {
                               isOpen: true,
                               transactionId: req.id,
                               respondentId: req.ride?.driver_id || "",
-                              title: `Carpool: ${req.ride?.origin_name} → ${req.ride?.destination_name}`,
+                              title: `Carpool: ${req.ride?.origin_name}  ${req.ride?.destination_name}`,
                             })}
                             className="text-xs h-7 text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/10 gap-1.5 cursor-pointer"
                           >
@@ -1449,7 +1460,7 @@ export function RidePage() {
                           {evalState.isAwaitingReceipt && (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
                               <CheckCircle2 className="size-3 text-emerald-600" />
-                              <span>Payment Reported • Awaiting Driver Receipt</span>
+                              <span>Payment Reported  Awaiting Driver Receipt</span>
                             </span>
                           )}
                           <Button
@@ -1468,7 +1479,7 @@ export function RidePage() {
                               isOpen: true,
                               transactionId: req.id,
                               respondentId: req.ride?.driver_id || "",
-                              title: `Carpool: ${req.ride?.origin_name} → ${req.ride?.destination_name}`,
+                              title: `Carpool: ${req.ride?.origin_name}  ${req.ride?.destination_name}`,
                             })}
                             className="text-xs h-7 text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/10 gap-1.5 cursor-pointer"
                           >
@@ -1834,11 +1845,11 @@ export function RidePage() {
               </div>
 
               <div className="space-y-1">
-                <Label htmlFor="r-price" className="text-xs">Contribution / Seat (₹)</Label>
+                <Label htmlFor="r-price" className="text-xs">Contribution / Seat (?)</Label>
                 <Input
                   id="r-price"
                   type="number"
-                  placeholder="₹50"
+                  placeholder="?50"
                   value={pricePerSeat}
                   onChange={(e) => setPricePerSeat(e.target.value)}
                   disabled={isSubmittingRide}
@@ -1900,13 +1911,13 @@ export function RidePage() {
           <form onSubmit={handleConfirmJoin} className="space-y-3 py-2 text-xs">
             <div className="p-2.5 rounded-lg bg-muted text-xs space-y-1">
               <p className="font-semibold text-foreground">
-                {joiningRide?.origin_name} → {joiningRide?.destination_name}
+                {joiningRide?.origin_name}  {joiningRide?.destination_name}
               </p>
               <p className="text-muted-foreground font-mono">
                 Departure: {joiningRide ? formatReadableDateTime(joiningRide.departure_time) : ""}
               </p>
               <p className="font-mono text-primary font-bold">
-                Price: ₹{joiningRide?.price_per_seat} per seat
+                Price: ?{joiningRide?.price_per_seat} per seat
               </p>
             </div>
 
@@ -2040,7 +2051,7 @@ export function RidePage() {
               <span>Carpool Route Visualization</span>
             </DialogTitle>
             <DialogDescription className="text-xs">
-              {routePreviewRide?.origin_name} → {routePreviewRide?.destination_name}
+              {routePreviewRide?.origin_name}  {routePreviewRide?.destination_name}
             </DialogDescription>
           </DialogHeader>
 
