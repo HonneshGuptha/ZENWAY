@@ -3,6 +3,7 @@ import { motion } from "motion/react"
 import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/context/AuthContext"
 import { useRouter } from "@/context/RouterContext"
+import { useRealtimeInvalidation } from "@/hooks/useRealtimeInvalidation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -128,6 +129,7 @@ interface RentalRequestItem {
 
 export function RentPage() {
   const { user, isVerified } = useAuth()
+  const userId = user?.id
   const { navigate } = useRouter()
 
   const [activeTab, setActiveTab] = React.useState<"browse" | "manage">("browse")
@@ -219,7 +221,9 @@ export function RentPage() {
   })
 
   // Fetch Available Vehicles
-  const fetchVehicles = React.useCallback(async () => {
+  const rentFeedRequest = React.useRef(0)
+  const fetchVehicles = React.useCallback(async (background = false) => {
+    const request = ++rentFeedRequest.current
     try {
       const { data: vehicleData, error: vErr } = await supabase
         .from("vehicles")
@@ -263,13 +267,17 @@ export function RentPage() {
         primary_image: imageMap[v.id] || null,
       }))
 
+      if (request !== rentFeedRequest.current) return
       setVehicles(deduplicateById(formatted))
+      setFetchError(null)
     } catch (err: any) {
+      if (request !== rentFeedRequest.current) return
       console.error("[RentPage] Fetch vehicles error:", err)
+      if (background) return
       setFetchError(err.message || "Failed to load vehicle listings.")
       toast.error(err.message || "Failed to load vehicle listings.")
     } finally {
-      setIsLoading(false)
+      if (request === rentFeedRequest.current) setIsLoading(false)
     }
   }, [])
 
@@ -334,6 +342,14 @@ export function RentPage() {
       ignore = true
     }
   }, [fetchVehicles, fetchUserRentals, user])
+
+  useRealtimeInvalidation({
+    enabled: Boolean(userId && isVerified),
+    topic: activeTab === "browse" ? "rent-browse" : `rent-manage:${userId ?? ""}`,
+    onRefresh: activeTab === "browse" ? () => fetchVehicles(true) : fetchUserRentals,
+    cleanupScope: "rent",
+    logLabel: "RentPage",
+  })
 
   // Handle Listing Creation with Profile Completeness Protection
   const handleCreateListing = async (e: React.FormEvent) => {
@@ -823,7 +839,7 @@ export function RentPage() {
               title="Failed to load vehicles"
               description={fetchError}
               actionLabel="Try Again"
-              onAction={fetchVehicles}
+              onAction={() => void fetchVehicles()}
             />
           ) : vehicles.length === 0 ? (
             <EmptyState

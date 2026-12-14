@@ -3,6 +3,7 @@ import { motion } from "motion/react"
 import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/context/AuthContext"
 import { useRouter } from "@/context/RouterContext"
+import { useRealtimeInvalidation } from "@/hooks/useRealtimeInvalidation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -120,6 +121,7 @@ interface CarryOfferItem {
 
 export function CarryPage() {
   const { user, isVerified } = useAuth()
+  const userId = user?.id
   const { navigate } = useRouter()
 
   const [activeTab, setActiveTab] = React.useState<"browse" | "manage">("browse")
@@ -201,7 +203,9 @@ export function CarryPage() {
   })
 
   // Fetch Open Carry Requests
-  const fetchCarryRequests = React.useCallback(async () => {
+  const carryFeedRequest = React.useRef(0)
+  const fetchCarryRequests = React.useCallback(async (background = false) => {
+    const request = ++carryFeedRequest.current
     try {
       const { data, error } = await supabase
         .from("carry_requests")
@@ -221,13 +225,17 @@ export function CarryPage() {
         requester: Array.isArray(c.requester) ? c.requester[0] : c.requester,
       }))
 
+      if (request !== carryFeedRequest.current) return
       setRequests(deduplicateById(formatted))
+      setFetchError(null)
     } catch (err: any) {
+      if (request !== carryFeedRequest.current) return
       console.error("[CarryPage] Fetch requests error:", err)
+      if (background) return
       setFetchError(err.message || "Failed to load carry requests.")
       toast.error(err.message || "Failed to load carry requests.")
     } finally {
-      setIsLoading(false)
+      if (request === carryFeedRequest.current) setIsLoading(false)
     }
   }, [])
 
@@ -303,6 +311,14 @@ export function CarryPage() {
       ignore = true
     }
   }, [fetchCarryRequests, fetchUserCarryData, user])
+
+  useRealtimeInvalidation({
+    enabled: Boolean(userId && isVerified),
+    topic: activeTab === "browse" ? "carry-browse" : `carry-manage:${userId ?? ""}`,
+    onRefresh: activeTab === "browse" ? () => fetchCarryRequests(true) : fetchUserCarryData,
+    cleanupScope: "carry",
+    logLabel: "CarryPage",
+  })
 
   // Create Request Handler with Profile Completeness Protection
   const handleCreateRequest = async (e: React.FormEvent) => {
@@ -688,7 +704,7 @@ export function CarryPage() {
               title="Failed to load delivery requests"
               description={fetchError}
               actionLabel="Try Again"
-              onAction={fetchCarryRequests}
+              onAction={() => void fetchCarryRequests()}
             />
           ) : requests.length === 0 ? (
             <EmptyState
@@ -1069,16 +1085,22 @@ export function CarryPage() {
                     <CardHeader className="p-4 pb-2">
                       <div className="flex items-start justify-between">
                         <div>
-                          <CardTitle className="text-sm font-semibold">{offer.request?.item_title}</CardTitle>
+                          <CardTitle className="text-sm font-semibold">
+                            {offer.request?.item_title ?? "Delivery offer"}
+                          </CardTitle>
                           <CardDescription className="text-xs">
-                            {offer.request?.pickup_location} → {offer.request?.delivery_location}
+                            {offer.request
+                              ? `${offer.request.pickup_location} → ${offer.request.delivery_location}`
+                              : "Delivery details unavailable"}
                           </CardDescription>
                         </div>
                         <StatusBadge status={evalState.displayStatus} showIcon />
                       </div>
                     </CardHeader>
                     <CardContent className="p-4 pt-1 space-y-1.5 text-xs text-muted-foreground">
-                      <p>Fee reward: <span className="font-semibold text-foreground">₹{offer.request?.reward_amount}</span></p>
+                      {offer.request?.reward_amount != null && (
+                        <p>Fee reward: <span className="font-semibold text-foreground">₹{offer.request.reward_amount}</span></p>
+                      )}
                       {offer.message && <p className="italic text-[11px]">"{offer.message}"</p>}
                       {offer.status === "accepted" && evalState.helperText && (
                         <p className="text-[11px] text-foreground/80 font-medium pt-0.5">{evalState.helperText}</p>
