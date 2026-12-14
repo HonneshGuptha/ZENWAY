@@ -3,6 +3,7 @@ import { motion } from "motion/react"
 import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/context/AuthContext"
 import { useRouter } from "@/context/RouterContext"
+import { useRealtimeInvalidation } from "@/hooks/useRealtimeInvalidation"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { StatusBadge } from "@/components/ui/StatusBadge"
@@ -34,7 +35,8 @@ interface UnifiedActivityItem {
 }
 
 export function ActivityPage() {
-  const { user } = useAuth()
+  const { user, isVerified } = useAuth()
+  const userId = user?.id
   const { navigate } = useRouter()
 
   const [activeService, setActiveService] = React.useState<"all" | "rent" | "ride" | "carry">("all")
@@ -43,8 +45,10 @@ export function ActivityPage() {
   const [isLoading, setIsLoading] = React.useState(true)
   const [fetchError, setFetchError] = React.useState<string | null>(null)
 
-  const fetchAllActivities = React.useCallback(async () => {
+  const activityFeedRequest = React.useRef(0)
+  const fetchAllActivities = React.useCallback(async (background = false) => {
     if (!user) return
+    const request = ++activityFeedRequest.current
     try {
       const list: UnifiedActivityItem[] = []
 
@@ -194,9 +198,11 @@ export function ActivityPage() {
             service: "carry",
             role: "provider",
             title: `${c.request?.item_title || "Item Delivery"} (Carrier Offer)`,
-            subtitle: `${c.request?.pickup_location} → ${c.request?.delivery_location}`,
+            subtitle: c.request
+              ? `${c.request.pickup_location} → ${c.request.delivery_location}`
+              : "Delivery details unavailable",
             status: effectiveStatus,
-            amount: c.request?.reward_amount || 0,
+            amount: c.request?.reward_amount ?? null,
             timestamp: c.created_at,
             rawItem: c,
           })
@@ -205,13 +211,17 @@ export function ActivityPage() {
 
       // Sort by newest first
       list.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+      if (request !== activityFeedRequest.current) return
       setActivities(list)
+      setFetchError(null)
     } catch (err: any) {
+      if (request !== activityFeedRequest.current) return
       console.error("[ActivityPage] Fetch error:", err)
+      if (background) return
       setFetchError(err.message || "Failed to load activity history.")
       toast.error(err.message || "Failed to load activity.")
     } finally {
-      setIsLoading(false)
+      if (request === activityFeedRequest.current) setIsLoading(false)
     }
   }, [user])
 
@@ -227,6 +237,14 @@ export function ActivityPage() {
       ignore = true
     }
   }, [fetchAllActivities])
+
+  useRealtimeInvalidation({
+    enabled: Boolean(userId && isVerified),
+    topic: `activity:${userId ?? ""}`,
+    onRefresh: () => fetchAllActivities(true),
+    cleanupScope: "activity",
+    logLabel: "ActivityPage",
+  })
 
   const filteredList = activities.filter((item) => {
     const matchesService = activeService === "all" || item.service === activeService
@@ -260,7 +278,7 @@ export function ActivityPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={fetchAllActivities}
+          onClick={() => void fetchAllActivities()}
           disabled={isLoading}
           className="gap-2 cursor-pointer"
         >
@@ -334,7 +352,7 @@ export function ActivityPage() {
           title="Failed to load exchange activity"
           description={fetchError}
           actionLabel="Try Again"
-          onAction={fetchAllActivities}
+          onAction={() => void fetchAllActivities()}
         />
       ) : activities.length === 0 ? (
         <EmptyState
