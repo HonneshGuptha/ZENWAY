@@ -2147,20 +2147,18 @@ export function RidePage() {
       )}
 
       {/* UPI Payment Modal */}
-      {showUPI && (
-        <UPIPaymentModal
-          key={upiPaymentData.txId || "ride-upi"}
-          isOpen={showUPI}
-          onClose={() => setShowUPI(false)}
-          payeeUpi={upiPaymentData.payeeUpi || null}
-          payeeName={upiPaymentData.payeeName || "Student Peer"}
-          amount={upiPaymentData.amount}
-          txId={upiPaymentData.txId}
-          service="ride"
-          isPayer={upiPaymentData.isPayer}
-          onReportPaid={handleReportPaid}
-        />
-      )}
+      <UPIPaymentModal
+        key={upiPaymentData.txId || "ride-upi"}
+        isOpen={showUPI}
+        onClose={() => setShowUPI(false)}
+        payeeUpi={upiPaymentData.payeeUpi || null}
+        payeeName={upiPaymentData.payeeName || "Student Peer"}
+        amount={upiPaymentData.amount}
+        txId={upiPaymentData.txId}
+        service="ride"
+        isPayer={upiPaymentData.isPayer}
+        onReportPaid={handleReportPaid}
+      />
 
       {/* Incomplete Profile Completion Modal (Zero Data Loss) */}
       <ProfileCompletionModal

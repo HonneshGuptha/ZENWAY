@@ -1629,20 +1629,18 @@ export function CarryPage() {
         />
       )}
       {/* UPI Payment Modal */}
-      {showUPI && (
-        <UPIPaymentModal
-          key={upiPaymentData.txId || "carry-upi"}
-          isOpen={showUPI}
-          onClose={() => setShowUPI(false)}
-          payeeUpi={upiPaymentData.payeeUpi || null}
-          payeeName={upiPaymentData.payeeName || "Assigned Carrier"}
-          amount={upiPaymentData.amount}
-          txId={upiPaymentData.txId}
-          service="carry"
-          isPayer={upiPaymentData.isPayer}
-          onReportPaid={handleReportPaid}
-        />
-      )}
+      <UPIPaymentModal
+        key={upiPaymentData.txId || "carry-upi"}
+        isOpen={showUPI}
+        onClose={() => setShowUPI(false)}
+        payeeUpi={upiPaymentData.payeeUpi || null}
+        payeeName={upiPaymentData.payeeName || "Assigned Carrier"}
+        amount={upiPaymentData.amount}
+        txId={upiPaymentData.txId}
+        service="carry"
+        isPayer={upiPaymentData.isPayer}
+        onReportPaid={handleReportPaid}
+      />
 
       {/* Incomplete Profile Completion Modal (Zero Data Loss) */}
       <ProfileCompletionModal
