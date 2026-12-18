@@ -409,7 +409,7 @@ export function RentPage() {
           description: newDescription.trim() || "Student campus vehicle available for rent.",
           status: "available",
         })
-        .select()
+        .select("id")
         .single()
 
       if (vErr) throw vErr
@@ -1827,20 +1827,18 @@ export function RentPage() {
       )}
 
       {/* UPI Payment Modal */}
-      {showUPI && (
-        <UPIPaymentModal
-          key={upiPaymentData.txId || "rent-upi"}
-          isOpen={showUPI}
-          onClose={() => setShowUPI(false)}
-          payeeUpi={upiPaymentData.payeeUpi || null}
-          payeeName={upiPaymentData.payeeName || "Student Peer"}
-          amount={upiPaymentData.amount}
-          txId={upiPaymentData.txId}
-          service="rent"
-          isPayer={upiPaymentData.isPayer}
-          onReportPaid={handleReportPaid}
-        />
-      )}
+      <UPIPaymentModal
+        key={upiPaymentData.txId || "rent-upi"}
+        isOpen={showUPI}
+        onClose={() => setShowUPI(false)}
+        payeeUpi={upiPaymentData.payeeUpi || null}
+        payeeName={upiPaymentData.payeeName || "Student Peer"}
+        amount={upiPaymentData.amount}
+        txId={upiPaymentData.txId}
+        service="rent"
+        isPayer={upiPaymentData.isPayer}
+        onReportPaid={handleReportPaid}
+      />
 
       {/* Incomplete Profile Completion Modal (Zero Data Loss) */}
       <ProfileCompletionModal
