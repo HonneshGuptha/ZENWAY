@@ -3,6 +3,7 @@ import { motion } from "motion/react"
 import { useRouter } from "@/context/RouterContext"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { WalkthroughModal } from "@/components/onboarding/WalkthroughModal"
 import {
   HelpCircle,
   ArrowLeft,
@@ -10,6 +11,7 @@ import {
   Car,
   Package,
   ChevronDown,
+  PlayCircle,
 } from "lucide-react"
 import { pageTransitionVariants } from "@/lib/motion"
 
@@ -38,11 +40,16 @@ const FAQS = [
     q: "When can other students see my phone number?",
     a: "Never before an exchange is confirmed. Your phone number is strictly locked until a request is accepted by both parties, ensuring complete privacy during browsing.",
   },
+  {
+    q: "How do UPI payments and receipts work?",
+    a: "After both peers confirm completion, the payer taps Pay with UPI (or scans the provider's QR via Pay from another device), then taps I've paid. The provider checks their UPI app and taps Confirm receipt to mark the transaction Settled and unlock the receipt in Activity.",
+  },
 ]
 
 export function HelpPage() {
   const { navigate } = useRouter()
   const [openIndex, setOpenIndex] = React.useState<number | null>(0)
+  const [showWalkthrough, setShowWalkthrough] = React.useState(false)
 
   return (
     <motion.div
@@ -59,10 +66,21 @@ export function HelpPage() {
             Help Center & Community Guidelines
           </h1>
         </div>
-        <Button variant="ghost" size="sm" onClick={() => navigate("/")} className="gap-1.5 text-xs cursor-pointer">
-          <ArrowLeft className="size-3.5" />
-          <span>Back to Campus</span>
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowWalkthrough(true)}
+            className="gap-1.5 text-xs cursor-pointer"
+          >
+            <PlayCircle className="size-3.5 text-primary" />
+            <span>Replay Walkthrough</span>
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => navigate("/")} className="gap-1.5 text-xs cursor-pointer">
+            <ArrowLeft className="size-3.5" />
+            <span>Back to Campus</span>
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -128,6 +146,11 @@ export function HelpPage() {
           })}
         </CardContent>
       </Card>
+      <WalkthroughModal
+        isOpen={showWalkthrough}
+        onSkip={() => setShowWalkthrough(false)}
+        onDone={() => setShowWalkthrough(false)}
+      />
     </motion.div>
   )
 }

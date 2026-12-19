@@ -27,9 +27,7 @@ import {
   FileCheck2,
   UserCheck,
   QrCode,
-  Star,
   Sparkles,
-  MapPin,
 } from "lucide-react"
 import {
   SUPPORTED_UNIVERSITIES,
@@ -339,33 +337,15 @@ export function StudentProfilePage() {
         </div>
       )}
 
-      {/* Refero.design Quick Metrics Overview */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="p-3.5 rounded-xl border border-border/70 bg-card/60 backdrop-blur-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-muted-foreground mb-1.5">
-            <span className="text-[11px] font-medium uppercase tracking-wider">Campus Trust</span>
-            <Star className="size-3.5 text-amber-500 fill-amber-500" />
-          </div>
-          <div className="text-lg font-bold text-foreground">5.0 / 5.0</div>
-          <div className="text-[10px] text-muted-foreground mt-0.5">Verified Peer Standing</div>
-        </div>
-
-        <div className="p-3.5 rounded-xl border border-border/70 bg-card/60 backdrop-blur-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between text-muted-foreground mb-1.5">
-            <span className="text-[11px] font-medium uppercase tracking-wider">Platform Fee</span>
-            <Sparkles className="size-3.5 text-primary" />
-          </div>
-          <div className="text-lg font-bold text-foreground">0% Take Rate</div>
-          <div className="text-[10px] text-muted-foreground mt-0.5">100% Direct Peer UPI</div>
-        </div>
-
+      {/* Account Verification & Payment Readiness */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="p-3.5 rounded-xl border border-border/70 bg-card/60 backdrop-blur-xs flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted-foreground mb-1.5">
             <span className="text-[11px] font-medium uppercase tracking-wider">ID Status</span>
             <ShieldCheck className={`size-3.5 ${isVerified ? "text-emerald-500" : "text-muted-foreground"}`} />
           </div>
           <div className="text-sm font-semibold truncate text-foreground mt-0.5">
-            {isVerified ? "Official College ID" : isPending ? "Review Pending" : "Action Needed"}
+            {isVerified ? "Verified Student ID" : isPending ? "Review Pending" : "Action Needed"}
           </div>
           <div className="text-[10px] text-muted-foreground mt-0.5 truncate">
             {profile?.university_name ? (profile.university_name).trim() : "Campus Community"}
@@ -374,11 +354,15 @@ export function StudentProfilePage() {
 
         <div className="p-3.5 rounded-xl border border-border/70 bg-card/60 backdrop-blur-xs flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted-foreground mb-1.5">
-            <span className="text-[11px] font-medium uppercase tracking-wider">Safe Handoff</span>
-            <MapPin className="size-3.5 text-emerald-500" />
+            <span className="text-[11px] font-medium uppercase tracking-wider">UPI Payout</span>
+            <Sparkles className="size-3.5 text-primary" />
           </div>
-          <div className="text-lg font-bold text-foreground">Active</div>
-          <div className="text-[10px] text-muted-foreground mt-0.5">Designated Landmarks</div>
+          <div className="text-sm font-semibold truncate text-foreground mt-0.5">
+            {profile?.upi_id ? profile.upi_id : "Not Linked"}
+          </div>
+          <div className="text-[10px] text-muted-foreground mt-0.5">
+            {profile?.upi_id ? "Ready to receive peer payments" : "Add your UPI ID below"}
+          </div>
         </div>
       </div>
 
