@@ -1,4 +1,5 @@
-const CACHE_NAME = "zenway-static-v1"
+const CACHE_PREFIX = "zenway-"
+const CACHE_NAME = `${CACHE_PREFIX}static-v1`
 const STATIC_EXTENSIONS = /\.(?:js|css|svg|png|woff2|webp|ico|webmanifest)$/i
 
 self.addEventListener("install", (event) => {
@@ -11,7 +12,9 @@ self.addEventListener("activate", (event) => {
       .keys()
       .then((keys) =>
         Promise.all(
-          keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+          keys
+            .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+            .map((key) => caches.delete(key))
         )
       )
       .then(() => self.clients.claim())
@@ -20,6 +23,7 @@ self.addEventListener("activate", (event) => {
 
 function isExcludedRequest(request) {
   if (request.method !== "GET") return true
+  if (request.mode === "navigate") return true
   if (request.headers.has("authorization")) return true
 
   const url = new URL(request.url)
@@ -42,14 +46,6 @@ self.addEventListener("fetch", (event) => {
   if (isExcludedRequest(request)) return
 
   const url = new URL(request.url)
-
-  // Network-first for HTML navigation so auth redirects and updates always stay fresh
-  if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request).catch(() => caches.match("/"))
-    )
-    return
-  }
 
   // Cache static build assets only
   if (url.pathname.startsWith("/assets/") || STATIC_EXTENSIONS.test(url.pathname)) {

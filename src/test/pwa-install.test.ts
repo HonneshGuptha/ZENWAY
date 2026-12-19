@@ -27,13 +27,16 @@ describe("PWA Install & Service Worker Safety", () => {
     expect(fs.existsSync(path.join(ROOT, "public", "apple-touch-icon.png"))).toBe(true)
   })
 
-  it("keeps Supabase/API, auth, Authorization headers, and /admin routes out of sw.js cache", () => {
+  it("keeps Supabase/API, auth, Authorization headers, navigation, and /admin routes out of sw.js cache and scopes cleanup", () => {
     const swSource = fs.readFileSync(path.join(ROOT, "public", "sw.js"), "utf8")
     expect(swSource).toContain('url.origin !== self.location.origin')
     expect(swSource).toContain('request.headers.has("authorization")')
+    expect(swSource).toContain('request.mode === "navigate"')
     expect(swSource).toContain('url.pathname.startsWith("/admin")')
     expect(swSource).toContain('url.pathname.startsWith("/auth")')
     expect(swSource).toContain('request.method !== "GET"')
+    expect(swSource).toContain('key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME')
+    expect(swSource).not.toContain('caches.match("/")')
   })
 
   it("detects standalone mode and iOS Safari safely in jsdom", () => {
