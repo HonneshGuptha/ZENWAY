@@ -128,7 +128,7 @@ interface RentalRequestItem {
 }
 
 export function RentPage() {
-  const { user, isVerified } = useAuth()
+  const { user, profile, isVerified } = useAuth()
   const userId = user?.id
   const { navigate } = useRouter()
 
@@ -208,17 +208,21 @@ export function RentPage() {
   const profileGuard = useProfileGuard()
   const [upiPaymentData, setUpiPaymentData] = React.useState<{
     amount: number
+    depositAmount?: number
     txId: string
     requestId?: string
     payeeName?: string
     payeeUpi?: string | null
     isPayer?: boolean
+    paymentStatus?: string | null
   }>({
     amount: 0,
+    depositAmount: 0,
     txId: "",
     payeeName: "Student Peer",
     payeeUpi: null,
     isPayer: false,
+    paymentStatus: null,
   })
 
   // Fetch Available Vehicles
@@ -674,11 +678,29 @@ export function RentPage() {
     const bookedAmount = Number(req.total_price ?? 0)
     setUpiPaymentData({
       amount: bookedAmount,
+      depositAmount: Number(req.deposit_amount ?? 0),
       txId: req.id,
       requestId: req.id,
       payeeName: req.vehicle?.owner?.full_name || "Vehicle Owner",
       payeeUpi: req.vehicle?.owner?.upi_id || null,
       isPayer: true,
+      paymentStatus: req.payment_status || "pending",
+    })
+    setShowUPI(true)
+  }
+
+  // Owner Action - Open Receive Payment QR Modal
+  const handleOpenOwnerUPI = (req: RentalRequestItem) => {
+    const bookedAmount = Number(req.total_price ?? 0)
+    setUpiPaymentData({
+      amount: bookedAmount,
+      depositAmount: Number(req.deposit_amount ?? 0),
+      txId: req.id,
+      requestId: req.id,
+      payeeName: profile?.full_name || "Vehicle Owner",
+      payeeUpi: profile?.upi_id || null,
+      isPayer: false,
+      paymentStatus: req.payment_status || "pending",
     })
     setShowUPI(true)
   }
@@ -698,6 +720,9 @@ export function RentPage() {
       actionLoadingIdRef.current = requestId
       setActionLoadingId(requestId)
       await confirmRentalPaymentReceived(requestId)
+      setUpiPaymentData((prev) =>
+        prev.requestId === requestId ? { ...prev, paymentStatus: "settled" } : prev
+      )
       toast.success("Payment confirmed as received! Rental finalized.")
       await fetchUserRentals()
     } catch (err: any) {
@@ -1193,6 +1218,17 @@ export function RentPage() {
                       )}
                       {evalState.isFullyCompleted && (
                         <div className="flex items-center gap-2 flex-wrap">
+                          {evalState.canReceivePayment && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleOpenOwnerUPI(req)}
+                              className="text-xs h-8 gap-1.5 cursor-pointer text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10"
+                            >
+                              <QrCode className="size-3.5" />
+                              <span>Receive payment</span>
+                            </Button>
+                          )}
                           {evalState.canConfirmPaymentReceipt && (
                             <Button
                               size="sm"
@@ -1202,8 +1238,18 @@ export function RentPage() {
                             >
                               {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
                               <CheckCircle2 className="size-3.5" />
-                              <span>Confirm Payment Received</span>
+                              <span>Confirm receipt</span>
                             </Button>
+                          )}
+                          {evalState.isSettled && (
+                            <Badge variant="outline" className="text-[11px] border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10">
+                              Settled
+                            </Badge>
+                          )}
+                          {evalState.isDisputed && (
+                            <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                              Disputed
+                            </Badge>
                           )}
                           <Button
                             size="sm"
@@ -1344,12 +1390,11 @@ export function RentPage() {
                           {evalState.canOpenUPI && (
                             <Button
                               size="sm"
-                              variant="outline"
                               onClick={() => handleOpenRenterUPI(req)}
-                              className="text-xs h-8 gap-1.5 cursor-pointer text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10"
+                              className="text-xs h-8 gap-1.5 cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white"
                             >
                               <QrCode className="size-3.5" />
-                              <span>Pay via UPI</span>
+                              <span>Pay with UPI</span>
                             </Button>
                           )}
                           {evalState.isAwaitingReceipt && (
@@ -1357,6 +1402,16 @@ export function RentPage() {
                               <CheckCircle2 className="size-3 text-emerald-600" />
                               <span>Payment Reported • Awaiting Owner Receipt</span>
                             </span>
+                          )}
+                          {evalState.isSettled && (
+                            <Badge variant="outline" className="text-[11px] border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10">
+                              Settled
+                            </Badge>
+                          )}
+                          {evalState.isDisputed && (
+                            <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                              Disputed
+                            </Badge>
                           )}
                           <Button
                             size="sm"
@@ -1892,10 +1947,17 @@ export function RentPage() {
         payeeUpi={upiPaymentData.payeeUpi || null}
         payeeName={upiPaymentData.payeeName || "Student Peer"}
         amount={upiPaymentData.amount}
+        depositAmount={upiPaymentData.depositAmount}
         txId={upiPaymentData.txId}
         service="rent"
         isPayer={upiPaymentData.isPayer}
+        paymentStatus={upiPaymentData.paymentStatus}
         onReportPaid={handleReportPaid}
+        onConfirmReceived={
+          upiPaymentData.requestId
+            ? () => handleConfirmPaymentReceived(upiPaymentData.requestId!)
+            : undefined
+        }
       />
 
       {/* Incomplete Profile Completion Modal (Zero Data Loss) */}

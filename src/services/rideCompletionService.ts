@@ -30,8 +30,11 @@ export interface RideBookingEvaluation {
   isPaidRide: boolean
   canOpenUPI: boolean
   canReportPayment: boolean
+  canReceivePayment: boolean
   isAwaitingReceipt: boolean
   canConfirmPaymentReceipt: boolean
+  isSettled: boolean
+  isDisputed: boolean
   statusBadgeText: string
   helperText: string
 }
@@ -68,6 +71,17 @@ export function evaluateRideBookingState(params: {
     ? Boolean(driverConfirmedAt)
     : Boolean(passengerConfirmedAt)
 
+  const isDisputedPayment = paymentStatus === "disputed"
+  const baseNoPayment = {
+    canOpenUPI: false,
+    canReportPayment: false,
+    canReceivePayment: false,
+    isAwaitingReceipt: false,
+    canConfirmPaymentReceipt: false,
+    isSettled: false,
+    isDisputed: isDisputedPayment,
+  }
+
   // 1. Terminal / Non-accepted states
   if (status === "cancelled") {
     return {
@@ -77,10 +91,7 @@ export function evaluateRideBookingState(params: {
       peerHasConfirmed: false,
       canConfirmCompletion: false,
       isPaidRide,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
       statusBadgeText: "Cancelled",
       helperText: "This ride booking has been cancelled.",
     }
@@ -94,10 +105,7 @@ export function evaluateRideBookingState(params: {
       peerHasConfirmed: false,
       canConfirmCompletion: false,
       isPaidRide,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
       statusBadgeText: "Declined",
       helperText: "This seat request was declined by the driver.",
     }
@@ -111,10 +119,7 @@ export function evaluateRideBookingState(params: {
       peerHasConfirmed: false,
       canConfirmCompletion: false,
       isPaidRide,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
       statusBadgeText: "Pending Review",
       helperText: "Awaiting driver confirmation for seat reservation.",
     }
@@ -124,7 +129,8 @@ export function evaluateRideBookingState(params: {
   const isFullyCompleted = status === "completed"
 
   if (isFullyCompleted) {
-    const isSettled = paymentStatus === "settled"
+    const isSettled = isPaidRide && paymentStatus === "settled"
+    const isDisputed = paymentStatus === "disputed"
     const isReported = paymentStatus === "reported_paid"
     const isAwaitingReceipt = userRole === "passenger" && isPaidRide && isReported
 
@@ -136,15 +142,20 @@ export function evaluateRideBookingState(params: {
       canConfirmCompletion: false,
       isPaidRide,
       // Payment action appears ONLY for the payer AFTER completion where payment applies
-      // After passenger reports payment, "Pay via UPI" action is replaced with awaiting-receipt state
-      canOpenUPI: userRole === "passenger" && isPaidRide && !isSettled && !isReported,
-      canReportPayment: userRole === "passenger" && isPaidRide && !isSettled && !isReported,
+      // After passenger reports payment, "Pay with UPI" action is replaced with awaiting-receipt state
+      canOpenUPI: userRole === "passenger" && isPaidRide && !isSettled && !isReported && !isDisputed,
+      canReportPayment: userRole === "passenger" && isPaidRide && !isSettled && !isReported && !isDisputed,
+      canReceivePayment: userRole === "driver" && isPaidRide && !isSettled && !isDisputed,
       isAwaitingReceipt,
       // Driver confirms payment receipt for completed paid ride (after passenger reports payment)
-      canConfirmPaymentReceipt: userRole === "driver" && isPaidRide && isReported && !isSettled,
-      statusBadgeText: "Completed",
+      canConfirmPaymentReceipt: userRole === "driver" && isPaidRide && isReported && !isSettled && !isDisputed,
+      isSettled,
+      isDisputed,
+      statusBadgeText: isDisputed ? "Disputed" : isSettled ? "Settled" : "Completed",
       helperText: !isPaidRide
         ? "Trip completed! Free student carpool exchange."
+        : isDisputed
+        ? "Payment is under dispute review."
         : isSettled
         ? "Trip completed and payment settled."
         : isReported
@@ -166,10 +177,7 @@ export function evaluateRideBookingState(params: {
       peerHasConfirmed: false,
       canConfirmCompletion: false,
       isPaidRide,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
       statusBadgeText: "Awaiting Peer Confirmation",
       helperText: userRole === "passenger"
         ? "You confirmed completion. Waiting for driver confirmation."
@@ -185,10 +193,7 @@ export function evaluateRideBookingState(params: {
       peerHasConfirmed: true,
       canConfirmCompletion: true,
       isPaidRide,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
       statusBadgeText: userRole === "passenger" ? "Driver Confirmed Drop-off" : "Passenger Confirmed Drop-off",
       helperText: userRole === "passenger"
         ? "Driver has confirmed drop-off. Please confirm completion to finalize the trip."
@@ -204,10 +209,7 @@ export function evaluateRideBookingState(params: {
     peerHasConfirmed: false,
     canConfirmCompletion: true,
     isPaidRide,
-    canOpenUPI: false,
-    canReportPayment: false,
-    isAwaitingReceipt: false,
-    canConfirmPaymentReceipt: false,
+    ...baseNoPayment,
     statusBadgeText: "Seat Confirmed",
     helperText: userRole === "passenger"
       ? "Seat confirmed. Confirm completion upon drop-off."

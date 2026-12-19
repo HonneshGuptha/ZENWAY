@@ -120,7 +120,7 @@ interface CarryOfferItem {
 }
 
 export function CarryPage() {
-  const { user, isVerified } = useAuth()
+  const { user, profile, isVerified } = useAuth()
   const userId = user?.id
   const { navigate } = useRouter()
 
@@ -194,12 +194,14 @@ export function CarryPage() {
     payeeName?: string
     payeeUpi?: string | null
     isPayer?: boolean
+    paymentStatus?: string | null
   }>({
     amount: 0,
     txId: "",
     payeeName: "Carrier",
     payeeUpi: null,
     isPayer: false,
+    paymentStatus: null,
   })
 
   // Fetch Open Carry Requests
@@ -510,6 +512,22 @@ export function CarryPage() {
       payeeName: req.carrier?.full_name || "Assigned Carrier",
       payeeUpi: req.carrier?.upi_id || null,
       isPayer: true,
+      paymentStatus: req.payment_status || "pending",
+    })
+    setShowUPI(true)
+  }
+
+  // Carrier Action - Open Receive Payment QR Modal
+  const handleOpenCarrierUPI = (offer: CarryOfferItem) => {
+    const rewardAmount = Number(offer.request?.reward_amount ?? 0)
+    setUpiPaymentData({
+      amount: rewardAmount,
+      txId: offer.request_id,
+      requestId: offer.request_id,
+      payeeName: profile?.full_name || "Assigned Carrier",
+      payeeUpi: profile?.upi_id || null,
+      isPayer: false,
+      paymentStatus: offer.request?.payment_status || "pending",
     })
     setShowUPI(true)
   }
@@ -529,6 +547,9 @@ export function CarryPage() {
       actionLoadingIdRef.current = requestId
       setActionLoadingId(requestId)
       await confirmCarryPaymentReceived(requestId)
+      setUpiPaymentData((prev) =>
+        prev.requestId === requestId ? { ...prev, paymentStatus: "settled" } : prev
+      )
       toast.success("Payment confirmed as received! Delivery finalized.")
       await fetchUserCarryData()
     } catch (err: any) {
@@ -980,12 +1001,11 @@ export function CarryPage() {
                           {evalState.canOpenUPI && (
                             <Button
                               size="sm"
-                              variant="outline"
                               onClick={() => handleOpenRequesterUPI(req)}
-                              className="text-xs h-8 gap-1.5 cursor-pointer text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10"
+                              className="text-xs h-8 gap-1.5 cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white"
                             >
                               <QrCode className="size-3.5" />
-                              <span>Pay via UPI</span>
+                              <span>Pay with UPI</span>
                             </Button>
                           )}
                           {evalState.isAwaitingReceipt && (
@@ -993,6 +1013,16 @@ export function CarryPage() {
                               <CheckCircle2 className="size-3 text-emerald-600" />
                               <span>Payment Reported • Awaiting Carrier Receipt</span>
                             </span>
+                          )}
+                          {evalState.isSettled && (
+                            <Badge variant="outline" className="text-[11px] border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10">
+                              Settled
+                            </Badge>
+                          )}
+                          {evalState.isDisputed && (
+                            <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                              Disputed
+                            </Badge>
                           )}
                           <Button
                             size="sm"
@@ -1141,6 +1171,17 @@ export function CarryPage() {
                             Confirmed — Waiting for Requester
                           </Badge>
                         )}
+                        {evalState.canReceivePayment && offer.request && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleOpenCarrierUPI(offer)}
+                            className="text-xs h-7 gap-1 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
+                          >
+                            <QrCode className="size-3" />
+                            <span>Receive payment</span>
+                          </Button>
+                        )}
                         {evalState.canConfirmPaymentReceipt && (
                           <Button
                             size="sm"
@@ -1150,8 +1191,18 @@ export function CarryPage() {
                           >
                             {actionLoadingId === offer.request_id && <Loader2 className="size-3 animate-spin" />}
                             <CheckCircle2 className="size-3" />
-                            <span>Confirm Payment Received</span>
+                            <span>Confirm receipt</span>
                           </Button>
+                        )}
+                        {evalState.isSettled && (
+                          <Badge variant="outline" className="text-[11px] border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10">
+                            Settled
+                          </Badge>
+                        )}
+                        {evalState.isDisputed && (
+                          <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                            Disputed
+                          </Badge>
                         )}
                         <Button
                           size="sm"
@@ -1639,7 +1690,13 @@ export function CarryPage() {
         txId={upiPaymentData.txId}
         service="carry"
         isPayer={upiPaymentData.isPayer}
+        paymentStatus={upiPaymentData.paymentStatus}
         onReportPaid={handleReportPaid}
+        onConfirmReceived={
+          upiPaymentData.requestId
+            ? () => handleConfirmPaymentReceived(upiPaymentData.requestId!)
+            : undefined
+        }
       />
 
       {/* Incomplete Profile Completion Modal (Zero Data Loss) */}

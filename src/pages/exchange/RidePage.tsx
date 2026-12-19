@@ -126,7 +126,7 @@ interface RideRequestItem {
 let rideChannelCleanup: Promise<unknown> = Promise.resolve()
 
 export function RidePage() {
-  const { user, isVerified } = useAuth()
+  const { user, profile, isVerified } = useAuth()
   const userId = user?.id
   const { navigate } = useRouter()
 
@@ -202,12 +202,14 @@ export function RidePage() {
     payeeUpi?: string | null
     requestId?: string
     isPayer?: boolean
+    paymentStatus?: string | null
   }>({
     amount: 0,
     txId: "",
     payeeName: "Student Peer",
     payeeUpi: null,
     isPayer: false,
+    paymentStatus: null,
   })
 
   // Fetch Available Rides
@@ -699,6 +701,9 @@ export function RidePage() {
       actionLoadingIdRef.current = requestId
       setActionLoadingId(requestId)
       await confirmRidePaymentReceived(requestId)
+      setUpiPaymentData((prev) =>
+        prev.requestId === requestId ? { ...prev, paymentStatus: "settled" } : prev
+      )
       toast.success("Payment confirmed as received! Transaction finalized.")
       await fetchUserRides()
     } catch (err: any) {
@@ -720,6 +725,22 @@ export function RidePage() {
       payeeName: req.ride?.driver?.full_name || "Driver",
       payeeUpi: req.ride?.driver?.upi_id || null,
       isPayer: true,
+      paymentStatus: req.payment_status || "pending",
+    })
+    setShowUPI(true)
+  }
+
+  // Driver Action - Open Receive Payment QR Modal
+  const handleOpenDriverUPI = (req: RideRequestItem) => {
+    const bookedAmount = Number(req.total_price ?? 0)
+    setUpiPaymentData({
+      amount: bookedAmount,
+      txId: req.id,
+      requestId: req.id,
+      payeeName: profile?.full_name || "Driver",
+      payeeUpi: profile?.upi_id || null,
+      isPayer: false,
+      paymentStatus: req.payment_status || "pending",
     })
     setShowUPI(true)
   }
@@ -1280,6 +1301,17 @@ export function RidePage() {
 
                         {evalState.isFullyCompleted && (
                           <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/60 mt-2 flex-wrap">
+                            {evalState.canReceivePayment && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleOpenDriverUPI(req)}
+                                className="text-xs h-7 gap-1 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
+                              >
+                                <QrCode className="size-3" />
+                                <span>Receive payment</span>
+                              </Button>
+                            )}
                             {evalState.canConfirmPaymentReceipt && (
                               <Button
                                 size="sm"
@@ -1289,8 +1321,18 @@ export function RidePage() {
                               >
                                 {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
                                 <CheckCircle2 className="size-3" />
-                                <span>Confirm Payment Received</span>
+                                <span>Confirm receipt</span>
                               </Button>
+                            )}
+                            {evalState.isSettled && (
+                              <Badge variant="outline" className="text-[11px] border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10">
+                                Settled
+                              </Badge>
+                            )}
+                            {evalState.isDisputed && (
+                              <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                                Disputed
+                              </Badge>
                             )}
                             <Button
                               size="sm"
@@ -1442,6 +1484,16 @@ export function RidePage() {
                               Completion confirmed  Awaiting driver
                             </span>
                           )}
+                          {evalState.isSettled && (
+                            <Badge variant="outline" className="text-[11px] border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10">
+                              Settled
+                            </Badge>
+                          )}
+                          {evalState.isDisputed && (
+                            <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                              Disputed
+                            </Badge>
+                          )}
                           <Button
                             size="sm"
                             variant="outline"
@@ -1472,12 +1524,11 @@ export function RidePage() {
                           {evalState.canOpenUPI && (
                             <Button
                               size="sm"
-                              variant="outline"
                               onClick={() => handleOpenPassengerUPI(req)}
-                              className="text-xs h-7 gap-1 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
+                              className="text-xs h-7 gap-1 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
                             >
                               <QrCode className="size-3" />
-                              <span>Pay via UPI</span>
+                              <span>Pay with UPI</span>
                             </Button>
                           )}
                           {evalState.isAwaitingReceipt && (
@@ -1485,6 +1536,16 @@ export function RidePage() {
                               <CheckCircle2 className="size-3 text-emerald-600" />
                               <span>Payment Reported  Awaiting Driver Receipt</span>
                             </span>
+                          )}
+                          {evalState.isSettled && (
+                            <Badge variant="outline" className="text-[11px] border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10">
+                              Settled
+                            </Badge>
+                          )}
+                          {evalState.isDisputed && (
+                            <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                              Disputed
+                            </Badge>
                           )}
                           <Button
                             size="sm"
@@ -2180,7 +2241,13 @@ export function RidePage() {
         txId={upiPaymentData.txId}
         service="ride"
         isPayer={upiPaymentData.isPayer}
+        paymentStatus={upiPaymentData.paymentStatus}
         onReportPaid={handleReportPaid}
+        onConfirmReceived={
+          upiPaymentData.requestId
+            ? () => handleConfirmPaymentReceived(upiPaymentData.requestId!)
+            : undefined
+        }
       />
 
       {/* Incomplete Profile Completion Modal (Zero Data Loss) */}
