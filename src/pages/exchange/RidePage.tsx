@@ -224,6 +224,7 @@ export function RidePage() {
         `)
         .eq("status", "scheduled")
         .gt("available_seats", 0)
+        .gt("departure_time", new Date().toISOString())
         .order("departure_time", { ascending: true })
 
       if (error) throw error
@@ -236,7 +237,7 @@ export function RidePage() {
       }))
 
       if (request !== rideFeedRequest.current) return
-      setRides(deduplicateById(formatted))
+      setRides(deduplicateById(formatted).filter(ride => Date.parse(ride.departure_time) > Date.now()))
       setFetchError(null)
     } catch (err: any) {
       if (request !== rideFeedRequest.current) return
@@ -248,6 +249,21 @@ export function RidePage() {
       if (request === rideFeedRequest.current) setIsLoading(false)
     }
   }, [])
+
+  React.useEffect(() => {
+    if (!rides.length) return
+
+    const nextDeparture = rides.reduce(
+      (earliest, ride) => Math.min(earliest, Date.parse(ride.departure_time)),
+      Infinity,
+    )
+    const timeout = window.setTimeout(() => {
+      const now = Date.now()
+      setRides(current => current.filter(ride => Date.parse(ride.departure_time) > now))
+    }, Math.min(2_147_483_647, Math.max(0, nextDeparture - Date.now())))
+
+    return () => window.clearTimeout(timeout)
+  }, [rides])
 
   // Fetch User's Published Rides & Requests (Concurrent Execution)
   const rideManageRequest = React.useRef(0)
@@ -507,6 +523,13 @@ export function RidePage() {
     if (!user || !joiningRide) return
     if (!isVerified) {
       toast.error("Student ID verification required before reserving seats.")
+      return
+    }
+
+    if (Date.parse(joiningRide.departure_time) <= Date.now()) {
+      toast.error("This ride has already departed.")
+      setJoiningRide(null)
+      void fetchRides(true)
       return
     }
 
