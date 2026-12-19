@@ -6,6 +6,7 @@ export interface BeforeInstallPromptEvent extends Event {
 }
 
 let deferredPromptGlobal: BeforeInstallPromptEvent | null = null
+let installedInSessionGlobal = false
 const listeners = new Set<() => void>()
 let initialized = false
 
@@ -25,6 +26,7 @@ function initPwaListeners() {
 
   window.addEventListener("appinstalled", () => {
     deferredPromptGlobal = null
+    installedInSessionGlobal = true
     notifyListeners()
   })
 }
@@ -49,15 +51,21 @@ export function isIosSafariDevice(): boolean {
   return isIos && isWebKit && !isCriOS
 }
 
+export function _resetPwaInstallForTests() {
+  deferredPromptGlobal = null
+  installedInSessionGlobal = false
+  notifyListeners()
+}
+
 export function usePwaInstall() {
   initPwaListeners()
 
   const [, setTick] = React.useState(0)
-  const [isInstalled, setIsInstalled] = React.useState(() => isStandaloneMode())
+  const [isStandalone, setIsStandalone] = React.useState(() => isStandaloneMode())
 
   React.useEffect(() => {
     const onChange = () => {
-      setIsInstalled(isStandaloneMode())
+      setIsStandalone(isStandaloneMode())
       setTick((t) => t + 1)
     }
     listeners.add(onChange)
@@ -74,16 +82,20 @@ export function usePwaInstall() {
     }
   }, [])
 
+  const isInstalled = installedInSessionGlobal || isStandalone
   const canPromptInstall = Boolean(deferredPromptGlobal) && !isInstalled
   const isIos = isIosSafariDevice()
+  const isInstallAvailable = !isInstalled && (canPromptInstall || isIos)
 
   const triggerInstall = React.useCallback(async (): Promise<"accepted" | "dismissed" | "unavailable"> => {
-    if (!deferredPromptGlobal) return "unavailable"
-    await deferredPromptGlobal.prompt()
-    const choice = await deferredPromptGlobal.userChoice
+    const promptEvent = deferredPromptGlobal
+    if (!promptEvent) return "unavailable"
+    deferredPromptGlobal = null
+    notifyListeners()
+    await promptEvent.prompt()
+    const choice = await promptEvent.userChoice
     if (choice.outcome === "accepted") {
-      deferredPromptGlobal = null
-      setIsInstalled(true)
+      installedInSessionGlobal = true
     }
     notifyListeners()
     return choice.outcome
@@ -93,6 +105,7 @@ export function usePwaInstall() {
     isInstalled,
     canPromptInstall,
     isIos,
+    isInstallAvailable,
     triggerInstall,
   }
 }

@@ -8,6 +8,8 @@ import {
   UserCheck,
   ArrowRight,
   Download,
+  Share,
+  X,
 } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
@@ -54,8 +56,19 @@ export function Header({ currentTab, onTabChange }: HeaderProps) {
     isSuspended,
     isAdmin,
   } = useAuth()
-  const { navigate } = useRouter()
-  const { isInstalled, canPromptInstall, isIos, triggerInstall } = usePwaInstall()
+  const { currentPath, navigate } = useRouter()
+  const { isInstallAvailable, canPromptInstall, isIos, triggerInstall } = usePwaInstall()
+  const [showIosInstallHint, setShowIosInstallHint] = React.useState(false)
+
+  const showLandingInstallCta = !user && currentPath === "/" && isInstallAvailable
+
+  const handleLandingInstallClick = () => {
+    if (canPromptInstall) {
+      void triggerInstall()
+    } else if (isIos) {
+      setShowIosInstallHint((prev) => !prev)
+    }
+  }
 
   // Compute clean student initials (e.g. "HO", "PK")
   const userInitials = React.useMemo(() => {
@@ -201,21 +214,6 @@ export function Header({ currentTab, onTabChange }: HeaderProps) {
                     <CheckCircle2 className="size-4 text-muted-foreground" />
                     <span>My Active Activity</span>
                   </DropdownMenuItem>
-                  {!isInstalled && (canPromptInstall || isIos) && (
-                    <DropdownMenuItem
-                      onClick={() => {
-                        if (canPromptInstall) {
-                          void triggerInstall()
-                        } else {
-                          navigate("/help")
-                        }
-                      }}
-                      className="gap-2 cursor-pointer"
-                    >
-                      <Download className="size-4 text-muted-foreground" />
-                      <span>Install ZENWAY</span>
-                    </DropdownMenuItem>
-                  )}
                   <div className="px-2 py-1.5 flex items-center justify-between text-xs text-muted-foreground">
                     <span>Appearance</span>
                     <ThemeToggle />
@@ -277,6 +275,17 @@ export function Header({ currentTab, onTabChange }: HeaderProps) {
                 LOGIN
               </button>
 
+              {showLandingInstallCta && (
+                <button
+                  type="button"
+                  onClick={handleLandingInstallClick}
+                  className="h-8 px-3 rounded-full border border-border/80 bg-background/90 hover:bg-muted text-foreground text-[11px] font-semibold tracking-[0.06em] cursor-pointer transition-all flex items-center gap-1.5 shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Download className="size-3.5 text-primary" />
+                  <span>Install ZENWAY</span>
+                </button>
+              )}
+
               {/* Single Solid High-Contrast CTA */}
               <motion.button
                 type="button"
@@ -290,8 +299,18 @@ export function Header({ currentTab, onTabChange }: HeaderProps) {
               </motion.button>
             </nav>
 
-            {/* Mobile guest compact login button */}
+            {/* Mobile guest compact navbar menu */}
             <div className="flex md:hidden items-center gap-2">
+              {showLandingInstallCta && (
+                <button
+                  type="button"
+                  onClick={handleLandingInstallClick}
+                  className="h-8 px-2.5 rounded-full border border-border/80 bg-background/90 hover:bg-muted text-foreground text-[11px] font-semibold cursor-pointer flex items-center gap-1 shrink-0"
+                >
+                  <Download className="size-3 text-primary" />
+                  <span>Install ZENWAY</span>
+                </button>
+              )}
               <ThemeToggle />
               <button
                 type="button"
@@ -305,6 +324,23 @@ export function Header({ currentTab, onTabChange }: HeaderProps) {
           </div>
         )}
       </div>
+      {showLandingInstallCta && showIosInstallHint && isIos && !canPromptInstall && (
+        <div
+          role="status"
+          className="mx-auto mb-2 flex w-fit max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs text-foreground shadow-md"
+        >
+          <Share className="size-3.5 shrink-0 text-primary" />
+          <span>Tap Share → Add to Home Screen</span>
+          <button
+            type="button"
+            aria-label="Close install hint"
+            onClick={() => setShowIosInstallHint(false)}
+            className="ml-1 cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-3" />
+          </button>
+        </div>
+      )}
     </header>
   )
 }
