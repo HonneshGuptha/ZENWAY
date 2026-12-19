@@ -52,6 +52,11 @@ import { ReportModal } from "@/components/safety/ReportModal"
 import { CancellationModal } from "@/components/exchange/CancellationModal"
 import { DisputeModal } from "@/components/exchange/DisputeModal"
 import { UPIPaymentModal } from "@/components/UPIPaymentModal"
+import {
+  clearPendingPaymentIntent,
+  getPendingPaymentIntent,
+  savePendingPaymentIntent,
+} from "@/utils/paymentResume"
 import { ContactHandoffCard } from "@/components/ContactHandoffCard"
 import { StatusBadge } from "@/components/ui/StatusBadge"
 import { EmptyState } from "@/components/ui/EmptyState"
@@ -106,6 +111,7 @@ interface RentalRequestItem {
   status: "pending" | "accepted" | "rejected" | "active" | "completed" | "cancelled"
   payment_status?: "pending" | "reported_paid" | "settled" | "disputed" | null
   payment_arrangement?: string | null
+  updated_at?: string | null
   renter_confirmed_at?: string | null
   owner_confirmed_at?: string | null
   created_at: string
@@ -301,7 +307,7 @@ export function RentPage() {
           .from("rental_requests")
           .select(`
             id, vehicle_id, renter_id, owner_id, start_time, end_time, total_price, deposit_amount,
-            status, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at,
+            status, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at, updated_at,
             vehicle:vehicles(title, type, hourly_rate, pickup_location, owner_id, owner:public_profiles!vehicles_owner_id_fkey(full_name, upi_id)),
             renter:public_profiles!rental_requests_renter_id_fkey(full_name, university_name, upi_id)
           `)
@@ -320,7 +326,7 @@ export function RentPage() {
           .from("rental_requests")
           .select(`
             id, vehicle_id, renter_id, owner_id, start_time, end_time, total_price, deposit_amount,
-            status, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at,
+            status, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at, updated_at,
             vehicle:vehicles(title, type, hourly_rate, pickup_location, owner_id, owner:public_profiles!vehicles_owner_id_fkey(full_name, upi_id)),
             renter:public_profiles!rental_requests_renter_id_fkey(full_name, university_name, upi_id)
           `)
@@ -676,6 +682,9 @@ export function RentPage() {
   // Phase B3: Renter Action - Open UPI Modal after completion
   const handleOpenRenterUPI = (req: RentalRequestItem) => {
     const bookedAmount = Number(req.total_price ?? 0)
+    if (user?.id) {
+      savePendingPaymentIntent(user.id, "rent", req.id)
+    }
     setUpiPaymentData({
       amount: bookedAmount,
       depositAmount: Number(req.deposit_amount ?? 0),
@@ -733,6 +742,36 @@ export function RentPage() {
       setActionLoadingId(null)
     }
   }
+
+  const activeRentPaymentTx = React.useMemo(() => {
+    if (!upiPaymentData.requestId) return null
+    return (
+      mySentRequests.find((r) => r.id === upiPaymentData.requestId) ||
+      incomingRequests.find((r) => r.id === upiPaymentData.requestId) ||
+      null
+    )
+  }, [incomingRequests, mySentRequests, upiPaymentData.requestId])
+
+  const hasCheckedPaymentResumeRef = React.useRef(false)
+  React.useEffect(() => {
+    if (hasCheckedPaymentResumeRef.current || showUPI || !user?.id || !isVerified || isLoading) return
+    const pendingId = getPendingPaymentIntent(user.id, "rent")
+    if (!pendingId) {
+      hasCheckedPaymentResumeRef.current = true
+      return
+    }
+    const match = mySentRequests.find((r) => r.id === pendingId)
+    if (match && match.status === "completed" && Number(match.total_price ?? 0) > 0 && (match.payment_status === "pending" || match.payment_status === "reported_paid" || !match.payment_status)) {
+      hasCheckedPaymentResumeRef.current = true
+      queueMicrotask(() => {
+        setActiveTab("manage")
+        handleOpenRenterUPI(match)
+      })
+    } else if (mySentRequests.length > 0) {
+      clearPendingPaymentIntent(user.id, "rent", pendingId)
+      hasCheckedPaymentResumeRef.current = true
+    }
+  }, [isLoading, isVerified, mySentRequests, showUPI, user?.id])
 
   // Submit Review
   const handleSubmitReview = async (e: React.FormEvent) => {
@@ -1943,15 +1982,26 @@ export function RentPage() {
       <UPIPaymentModal
         key={upiPaymentData.txId || "rent-upi"}
         isOpen={showUPI}
-        onClose={() => setShowUPI(false)}
-        payeeUpi={upiPaymentData.payeeUpi || null}
+        onClose={() => {
+          setShowUPI(false)
+          if (user?.id) clearPendingPaymentIntent(user.id, "rent", upiPaymentData.requestId)
+        }}
+        userId={user?.id}
+        payeeUpi={activeRentPaymentTx && upiPaymentData.isPayer ? (activeRentPaymentTx.vehicle?.owner?.upi_id ?? upiPaymentData.payeeUpi ?? null) : (upiPaymentData.payeeUpi || null)}
         payeeName={upiPaymentData.payeeName || "Student Peer"}
         amount={upiPaymentData.amount}
         depositAmount={upiPaymentData.depositAmount}
         txId={upiPaymentData.txId}
         service="rent"
         isPayer={upiPaymentData.isPayer}
-        paymentStatus={upiPaymentData.paymentStatus}
+        paymentStatus={activeRentPaymentTx?.payment_status ?? upiPaymentData.paymentStatus}
+        settledAt={activeRentPaymentTx?.updated_at}
+        paymentArrangement={activeRentPaymentTx?.payment_arrangement}
+        onOpenUpiApp={() => {
+          if (user?.id && upiPaymentData.requestId) {
+            savePendingPaymentIntent(user.id, "rent", upiPaymentData.requestId)
+          }
+        }}
         onReportPaid={handleReportPaid}
         onConfirmReceived={
           upiPaymentData.requestId

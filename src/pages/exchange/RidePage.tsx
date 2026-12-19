@@ -64,6 +64,11 @@ import { ReportModal } from "@/components/safety/ReportModal"
 import { CancellationModal } from "@/components/exchange/CancellationModal"
 import { DisputeModal } from "@/components/exchange/DisputeModal"
 import { UPIPaymentModal } from "@/components/UPIPaymentModal"
+import {
+  clearPendingPaymentIntent,
+  getPendingPaymentIntent,
+  savePendingPaymentIntent,
+} from "@/utils/paymentResume"
 import { ContactHandoffCard } from "@/components/ContactHandoffCard"
 import { StatusBadge } from "@/components/ui/StatusBadge"
 import { EmptyState } from "@/components/ui/EmptyState"
@@ -100,6 +105,7 @@ interface RideRequestItem {
   status: "pending" | "accepted" | "rejected" | "cancelled" | "completed"
   payment_status?: string | null
   payment_arrangement?: string | null
+  updated_at?: string | null
   passenger_confirmed_at?: string | null
   driver_confirmed_at?: string | null
   created_at: string
@@ -287,7 +293,7 @@ export function RidePage() {
           .from("ride_requests")
           .select(`
             id, ride_id, passenger_id, seats_requested, total_price, pickup_note, status,
-            payment_status, payment_arrangement, passenger_confirmed_at, driver_confirmed_at, created_at,
+            payment_status, payment_arrangement, passenger_confirmed_at, driver_confirmed_at, created_at, updated_at,
             ride:rides(origin_name, destination_name, departure_time, price_per_seat, available_seats, driver_id, driver:public_profiles!rides_driver_id_fkey(full_name, upi_id)),
             passenger:public_profiles!ride_requests_passenger_id_fkey(full_name, university_name, upi_id)
           `)
@@ -311,7 +317,7 @@ export function RidePage() {
           .from("ride_requests")
           .select(`
             id, ride_id, passenger_id, seats_requested, total_price, pickup_note, status,
-            payment_status, payment_arrangement, passenger_confirmed_at, driver_confirmed_at, created_at,
+            payment_status, payment_arrangement, passenger_confirmed_at, driver_confirmed_at, created_at, updated_at,
             ride:rides(origin_name, destination_name, departure_time, price_per_seat, available_seats, driver_id, driver:public_profiles!rides_driver_id_fkey(full_name, upi_id)),
             passenger:public_profiles!ride_requests_passenger_id_fkey(full_name, university_name, upi_id)
           `)
@@ -396,6 +402,7 @@ export function RidePage() {
     })
 
     document.addEventListener("visibilitychange", scheduleRefresh)
+    window.addEventListener("focus", scheduleRefresh)
     const fallback = window.setInterval(scheduleRefresh, 60_000)
 
     return () => {
@@ -403,6 +410,7 @@ export function RidePage() {
       window.clearTimeout(refreshTimer)
       window.clearInterval(fallback)
       document.removeEventListener("visibilitychange", scheduleRefresh)
+      window.removeEventListener("focus", scheduleRefresh)
       rideChannelCleanup = subscription.then(channel => {
         if (channel) return supabase.removeChannel(channel)
       }).catch(error => {
@@ -718,6 +726,9 @@ export function RidePage() {
   // Phase B2: Passenger Action - Open UPI Payment Modal (Only after completion where applicable)
   const handleOpenPassengerUPI = (req: RideRequestItem) => {
     const bookedAmount = Number(req.total_price ?? 0)
+    if (user?.id) {
+      savePendingPaymentIntent(user.id, "ride", req.id)
+    }
     setUpiPaymentData({
       amount: bookedAmount,
       txId: req.id,
@@ -752,6 +763,36 @@ export function RidePage() {
     toast.success("Payment reported sent! Driver will verify and confirm receipt.")
     await fetchUserRides()
   }
+
+  const activeRidePaymentTx = React.useMemo(() => {
+    if (!upiPaymentData.requestId) return null
+    return (
+      mySentRequests.find((r) => r.id === upiPaymentData.requestId) ||
+      incomingRequests.find((r) => r.id === upiPaymentData.requestId) ||
+      null
+    )
+  }, [incomingRequests, mySentRequests, upiPaymentData.requestId])
+
+  const hasCheckedPaymentResumeRef = React.useRef(false)
+  React.useEffect(() => {
+    if (hasCheckedPaymentResumeRef.current || showUPI || !user?.id || !isVerified || isLoading) return
+    const pendingId = getPendingPaymentIntent(user.id, "ride")
+    if (!pendingId) {
+      hasCheckedPaymentResumeRef.current = true
+      return
+    }
+    const match = mySentRequests.find((r) => r.id === pendingId)
+    if (match && match.status === "completed" && Number(match.total_price ?? 0) > 0 && (match.payment_status === "pending" || match.payment_status === "reported_paid" || !match.payment_status)) {
+      hasCheckedPaymentResumeRef.current = true
+      queueMicrotask(() => {
+        setActiveTab("manage")
+        handleOpenPassengerUPI(match)
+      })
+    } else if (mySentRequests.length > 0) {
+      clearPendingPaymentIntent(user.id, "ride", pendingId)
+      hasCheckedPaymentResumeRef.current = true
+    }
+  }, [isLoading, isVerified, mySentRequests, showUPI, user?.id])
 
   // Review Submit
   const handleSubmitReview = async (e: React.FormEvent) => {
@@ -2234,14 +2275,25 @@ export function RidePage() {
       <UPIPaymentModal
         key={upiPaymentData.txId || "ride-upi"}
         isOpen={showUPI}
-        onClose={() => setShowUPI(false)}
-        payeeUpi={upiPaymentData.payeeUpi || null}
+        onClose={() => {
+          setShowUPI(false)
+          if (user?.id) clearPendingPaymentIntent(user.id, "ride", upiPaymentData.requestId)
+        }}
+        userId={user?.id}
+        payeeUpi={activeRidePaymentTx && upiPaymentData.isPayer ? (activeRidePaymentTx.ride?.driver?.upi_id ?? upiPaymentData.payeeUpi ?? null) : (upiPaymentData.payeeUpi || null)}
         payeeName={upiPaymentData.payeeName || "Student Peer"}
         amount={upiPaymentData.amount}
         txId={upiPaymentData.txId}
         service="ride"
         isPayer={upiPaymentData.isPayer}
-        paymentStatus={upiPaymentData.paymentStatus}
+        paymentStatus={activeRidePaymentTx?.payment_status ?? upiPaymentData.paymentStatus}
+        settledAt={activeRidePaymentTx?.updated_at}
+        paymentArrangement={activeRidePaymentTx?.payment_arrangement}
+        onOpenUpiApp={() => {
+          if (user?.id && upiPaymentData.requestId) {
+            savePendingPaymentIntent(user.id, "ride", upiPaymentData.requestId)
+          }
+        }}
         onReportPaid={handleReportPaid}
         onConfirmReceived={
           upiPaymentData.requestId

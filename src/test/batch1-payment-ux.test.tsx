@@ -3,6 +3,13 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { UPIPaymentModal } from "@/components/UPIPaymentModal"
+import {
+  clearPendingPaymentIntent,
+  getPendingPaymentIntent,
+  hasCelebratedReceipt,
+  parseUtrReference,
+  savePendingPaymentIntent,
+} from "@/utils/paymentResume"
 import { evaluateRentalBookingState } from "@/services/rentalCompletionService"
 import { evaluateRideBookingState } from "@/services/rideCompletionService"
 import { evaluateCarryDeliveryState } from "@/services/carryDeliveryService"
@@ -230,5 +237,66 @@ describe("Batch 1: Shared Payment UX", () => {
     expect(carryDisputedCarrier.isDisputed).toBe(true)
     expect(carryDisputedCarrier.canReceivePayment).toBe(false)
     expect(carryDisputedCarrier.canConfirmPaymentReceipt).toBe(false)
+  })
+
+  it("celebrates receipt once on live transition to settled and never replays on reopen", async () => {
+    localStorage.clear()
+    await act(async () => {
+      root.render(
+        <UPIPaymentModal
+          isOpen={true}
+          onClose={() => {}}
+          userId="user-1"
+          txId="tx-live-1"
+          payeeUpi="owner@upi"
+          payeeName="Asha Rao"
+          amount={250}
+          depositAmount={500}
+          service="rent"
+          isPayer={true}
+          paymentStatus="reported_paid"
+        />
+      )
+    })
+    expect(document.body.textContent).toContain("Awaiting confirmation")
+    expect(hasCelebratedReceipt("user-1", "rent", "tx-live-1")).toBe(false)
+
+    // Live update arrives while modal remains open
+    await act(async () => {
+      root.render(
+        <UPIPaymentModal
+          isOpen={true}
+          onClose={() => {}}
+          userId="user-1"
+          txId="tx-live-1"
+          payeeUpi="owner@upi"
+          payeeName="Asha Rao"
+          amount={250}
+          depositAmount={500}
+          service="rent"
+          isPayer={true}
+          paymentStatus="settled"
+          paymentArrangement="UPI_REF:UTR999"
+        />
+      )
+    })
+    expect(document.body.textContent).toContain("Payment complete")
+    expect(document.body.textContent).toContain("ZENWAY RENT RECEIPT")
+    expect(document.body.textContent).toContain("Security Deposit (handover)")
+    expect(document.body.textContent).toContain("UTR999")
+    expect(hasCelebratedReceipt("user-1", "rent", "tx-live-1")).toBe(true)
+  })
+
+  it("scopes pending payment resume intents by user and service and parses UTR references", () => {
+    sessionStorage.clear()
+    savePendingPaymentIntent("u1", "ride", "req-1")
+    expect(getPendingPaymentIntent("u1", "ride")).toBe("req-1")
+    expect(getPendingPaymentIntent("u1", "rent")).toBeNull()
+    expect(getPendingPaymentIntent("u2", "ride")).toBeNull()
+
+    clearPendingPaymentIntent("u1", "ride", "req-1")
+    expect(getPendingPaymentIntent("u1", "ride")).toBeNull()
+    expect(parseUtrReference("UPI_REF:1234567890")).toBe("1234567890")
+    expect(parseUtrReference(null)).toBeNull()
   })
 })

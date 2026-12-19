@@ -8,6 +8,9 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { StatusBadge } from "@/components/ui/StatusBadge"
 import { EmptyState } from "@/components/ui/EmptyState"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { PaymentReceiptView } from "@/components/PaymentReceiptView"
+import { parseUtrReference } from "@/utils/paymentResume"
 import {
   Activity,
   KeyRound,
@@ -17,6 +20,7 @@ import {
   RefreshCw,
   Loader2,
   ArrowRight,
+  Receipt,
 } from "lucide-react"
 import { toast } from "sonner"
 import { pageTransitionVariants } from "@/lib/motion"
@@ -29,6 +33,11 @@ interface UnifiedActivityItem {
   title: string
   subtitle: string
   status: string
+  paymentStatus?: string | null
+  paymentArrangement?: string | null
+  settledAt?: string | null
+  depositAmount?: number | null
+  peerName?: string | null
   amount: number | null
   timestamp: string
   rawItem: any
@@ -44,6 +53,7 @@ export function ActivityPage() {
   const [activities, setActivities] = React.useState<UnifiedActivityItem[]>([])
   const [isLoading, setIsLoading] = React.useState(true)
   const [fetchError, setFetchError] = React.useState<string | null>(null)
+  const [receiptItem, setReceiptItem] = React.useState<UnifiedActivityItem | null>(null)
 
   const activityFeedRequest = React.useRef(0)
   const fetchAllActivities = React.useCallback(async (background = false) => {
@@ -56,7 +66,7 @@ export function ActivityPage() {
       const { data: rentAsCustomer } = await supabase
         .from("rental_requests")
         .select(`
-          id, start_time, end_time, total_price, status, created_at,
+          id, start_time, end_time, total_price, deposit_amount, status, payment_status, payment_arrangement, created_at, updated_at,
           vehicle:vehicles(title, pickup_location)
         `)
         .eq("renter_id", user.id)
@@ -70,6 +80,10 @@ export function ActivityPage() {
             title: r.vehicle?.title || "Vehicle Rental",
             subtitle: `Pickup: ${r.vehicle?.pickup_location || "Campus"}`,
             status: r.status,
+            paymentStatus: r.payment_status,
+            paymentArrangement: r.payment_arrangement,
+            settledAt: r.updated_at || r.created_at,
+            depositAmount: r.deposit_amount,
             amount: r.total_price,
             timestamp: r.created_at,
             rawItem: r,
@@ -88,7 +102,7 @@ export function ActivityPage() {
         const { data: rentAsOwner } = await supabase
           .from("rental_requests")
           .select(`
-            id, start_time, end_time, total_price, status, created_at,
+            id, start_time, end_time, total_price, deposit_amount, status, payment_status, payment_arrangement, created_at, updated_at,
             vehicle:vehicles(title, pickup_location),
             renter:public_profiles!rental_requests_renter_id_fkey(full_name)
           `)
@@ -103,6 +117,11 @@ export function ActivityPage() {
               title: `${r.vehicle?.title || "Vehicle"} (Rented by ${r.renter?.full_name || "Student"})`,
               subtitle: `Pickup: ${r.vehicle?.pickup_location || "Campus"}`,
               status: r.status,
+              paymentStatus: r.payment_status,
+              paymentArrangement: r.payment_arrangement,
+              settledAt: r.updated_at || r.created_at,
+              depositAmount: r.deposit_amount,
+              peerName: r.renter?.full_name || "Student",
               amount: r.total_price,
               timestamp: r.created_at,
               rawItem: r,
@@ -115,7 +134,7 @@ export function ActivityPage() {
       const { data: rideAsPassenger } = await supabase
         .from("ride_requests")
         .select(`
-          id, seats_requested, status, created_at,
+          id, seats_requested, total_price, status, payment_status, payment_arrangement, created_at, updated_at,
           ride:rides(origin_name, destination_name, price_per_seat)
         `)
         .eq("passenger_id", user.id)
@@ -129,7 +148,10 @@ export function ActivityPage() {
             title: `${r.ride?.origin_name} → ${r.ride?.destination_name}`,
             subtitle: `${r.seats_requested} seat(s) requested`,
             status: r.status,
-            amount: (r.ride?.price_per_seat || 0) * r.seats_requested,
+            paymentStatus: r.payment_status,
+            paymentArrangement: r.payment_arrangement,
+            settledAt: r.updated_at || r.created_at,
+            amount: r.total_price ?? (r.ride?.price_per_seat || 0) * r.seats_requested,
             timestamp: r.created_at,
             rawItem: r,
           })
@@ -161,7 +183,7 @@ export function ActivityPage() {
       // 5. CARRY: as requester
       const { data: carryAsCustomer } = await supabase
         .from("carry_requests")
-        .select("id, item_title, pickup_location, delivery_location, reward_amount, status, created_at")
+        .select("id, item_title, pickup_location, delivery_location, reward_amount, status, payment_status, payment_arrangement, created_at, updated_at")
         .eq("requester_id", user.id)
 
       if (carryAsCustomer) {
@@ -173,6 +195,9 @@ export function ActivityPage() {
             title: c.item_title,
             subtitle: `${c.pickup_location} → ${c.delivery_location}`,
             status: c.status,
+            paymentStatus: c.payment_status,
+            paymentArrangement: c.payment_arrangement,
+            settledAt: c.updated_at || c.created_at,
             amount: c.reward_amount,
             timestamp: c.created_at,
             rawItem: c,
@@ -185,7 +210,7 @@ export function ActivityPage() {
         .from("carry_offers")
         .select(`
           id, status, created_at,
-          request:carry_requests!carry_offers_request_id_fkey(item_title, pickup_location, delivery_location, reward_amount, status)
+          request:carry_requests!carry_offers_request_id_fkey(item_title, pickup_location, delivery_location, reward_amount, status, payment_status, payment_arrangement, updated_at)
         `)
         .eq("carrier_id", user.id)
 
@@ -202,6 +227,9 @@ export function ActivityPage() {
               ? `${c.request.pickup_location} → ${c.request.delivery_location}`
               : "Delivery details unavailable",
             status: effectiveStatus,
+            paymentStatus: c.request?.payment_status,
+            paymentArrangement: c.request?.payment_arrangement,
+            settledAt: c.request?.updated_at || c.created_at,
             amount: c.request?.reward_amount ?? null,
             timestamp: c.created_at,
             rawItem: c,
@@ -441,8 +469,24 @@ export function ActivityPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-0 border-border/40">
+                  <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 pt-2 sm:pt-0 border-t sm:border-0 border-border/40 flex-wrap">
                     <StatusBadge status={item.status} showIcon />
+                    {item.paymentStatus === "settled" && item.amount != null && item.amount > 0 && (
+                      <>
+                        <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">
+                          Settled
+                        </span>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setReceiptItem(item)}
+                          className="text-xs h-8 gap-1.5 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
+                        >
+                          <Receipt className="size-3.5" />
+                          <span>View receipt</span>
+                        </Button>
+                      </>
+                    )}
 
                     <Button
                       variant="ghost"
@@ -460,6 +504,30 @@ export function ActivityPage() {
           })}
         </div>
       )}
+      <Dialog open={Boolean(receiptItem)} onOpenChange={(open) => { if (!open) setReceiptItem(null) }}>
+        <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col items-center gap-4 overflow-y-auto rounded-3xl bg-card p-6 text-card-foreground sm:p-7">
+          <DialogTitle className="sr-only">Transaction receipt</DialogTitle>
+          {receiptItem && receiptItem.amount != null && (
+            <PaymentReceiptView
+              service={receiptItem.service}
+              amount={receiptItem.amount}
+              depositAmount={receiptItem.depositAmount}
+              payeeName={receiptItem.peerName}
+              settledAt={receiptItem.settledAt}
+              utrReference={parseUtrReference(receiptItem.paymentArrangement)}
+              celebrate={false}
+            />
+          )}
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setReceiptItem(null)}
+            className="w-full rounded-2xl cursor-pointer"
+          >
+            Close
+          </Button>
+        </DialogContent>
+      </Dialog>
     </motion.div>
   )
 }

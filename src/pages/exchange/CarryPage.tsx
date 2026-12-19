@@ -54,6 +54,11 @@ import { useProfileGuard } from "@/hooks/useProfileGuard"
 import { ProfileCompletionModal } from "@/components/profile/ProfileCompletionModal"
 import { UPIPaymentModal } from "@/components/UPIPaymentModal"
 import {
+  clearPendingPaymentIntent,
+  getPendingPaymentIntent,
+  savePendingPaymentIntent,
+} from "@/utils/paymentResume"
+import {
   confirmCarryDelivery,
   confirmCarryPaymentReceived,
   evaluateCarryDeliveryState,
@@ -81,6 +86,7 @@ interface CarryRequestWithDetails {
   carrier_confirmed_at?: string | null
   payment_status?: string | null
   payment_arrangement?: string | null
+  updated_at?: string | null
   created_at: string
   requester?: {
     full_name: string | null
@@ -112,6 +118,8 @@ interface CarryOfferItem {
     requester_confirmed_at?: string | null
     carrier_confirmed_at?: string | null
     payment_status?: string | null
+    payment_arrangement?: string | null
+    updated_at?: string | null
   }
   carrier?: {
     full_name: string | null
@@ -253,7 +261,7 @@ export function CarryPage() {
             id, requester_id, assigned_carrier_id, accepted_offer_id, item_title,
             item_description, item_size, pickup_location, delivery_location,
             needed_by, reward_amount, pickup_photo_path, status,
-            requester_confirmed_at, carrier_confirmed_at, payment_status, payment_arrangement, created_at,
+            requester_confirmed_at, carrier_confirmed_at, payment_status, payment_arrangement, created_at, updated_at,
             carrier:public_profiles!carry_requests_assigned_carrier_id_fkey(full_name, upi_id)
           `)
           .eq("requester_id", user.id)
@@ -264,7 +272,7 @@ export function CarryPage() {
             id, request_id, carrier_id, message, proposed_delivery_time, status, created_at,
             request:carry_requests!carry_offers_request_id_fkey(
               item_title, pickup_location, delivery_location, reward_amount, status,
-              requester_id, assigned_carrier_id, requester_confirmed_at, carrier_confirmed_at, payment_status
+              requester_id, assigned_carrier_id, requester_confirmed_at, carrier_confirmed_at, payment_status, payment_arrangement, updated_at
             ),
             carrier:public_profiles!carry_offers_carrier_id_fkey(full_name, university_name)
           `)
@@ -505,6 +513,9 @@ export function CarryPage() {
   // Requester Action - Open UPI Modal after mutual delivery completion
   const handleOpenRequesterUPI = (req: CarryRequestWithDetails) => {
     const rewardAmount = Number(req.reward_amount ?? 0)
+    if (user?.id) {
+      savePendingPaymentIntent(user.id, "carry", req.id)
+    }
     setUpiPaymentData({
       amount: rewardAmount,
       txId: req.id,
@@ -560,6 +571,50 @@ export function CarryPage() {
       setActionLoadingId(null)
     }
   }
+
+  const activeCarryPaymentState = React.useMemo(() => {
+    if (!upiPaymentData.requestId) return null
+    const reqMatch = myRequests.find((r) => r.id === upiPaymentData.requestId)
+    if (reqMatch) {
+      return {
+        paymentStatus: reqMatch.payment_status,
+        settledAt: reqMatch.updated_at,
+        paymentArrangement: reqMatch.payment_arrangement,
+        payeeUpi: reqMatch.carrier?.upi_id ?? null,
+      }
+    }
+    const offerMatch = mySentOffers.find((o) => o.request_id === upiPaymentData.requestId)?.request
+    if (offerMatch) {
+      return {
+        paymentStatus: offerMatch.payment_status,
+        settledAt: offerMatch.updated_at,
+        paymentArrangement: offerMatch.payment_arrangement,
+        payeeUpi: null,
+      }
+    }
+    return null
+  }, [myRequests, mySentOffers, upiPaymentData.requestId])
+
+  const hasCheckedPaymentResumeRef = React.useRef(false)
+  React.useEffect(() => {
+    if (hasCheckedPaymentResumeRef.current || showUPI || !user?.id || !isVerified || isLoading) return
+    const pendingId = getPendingPaymentIntent(user.id, "carry")
+    if (!pendingId) {
+      hasCheckedPaymentResumeRef.current = true
+      return
+    }
+    const match = myRequests.find((r) => r.id === pendingId)
+    if (match && match.status === "delivered" && Number(match.reward_amount ?? 0) > 0 && (match.payment_status === "pending" || match.payment_status === "reported_paid" || !match.payment_status)) {
+      hasCheckedPaymentResumeRef.current = true
+      queueMicrotask(() => {
+        setActiveTab("manage")
+        handleOpenRequesterUPI(match)
+      })
+    } else if (myRequests.length > 0) {
+      clearPendingPaymentIntent(user.id, "carry", pendingId)
+      hasCheckedPaymentResumeRef.current = true
+    }
+  }, [isLoading, isVerified, myRequests, showUPI, user?.id])
 
   // Submit Review
   const handleSubmitReview = async (e: React.FormEvent) => {
@@ -1683,14 +1738,25 @@ export function CarryPage() {
       <UPIPaymentModal
         key={upiPaymentData.txId || "carry-upi"}
         isOpen={showUPI}
-        onClose={() => setShowUPI(false)}
-        payeeUpi={upiPaymentData.payeeUpi || null}
+        onClose={() => {
+          setShowUPI(false)
+          if (user?.id) clearPendingPaymentIntent(user.id, "carry", upiPaymentData.requestId)
+        }}
+        userId={user?.id}
+        payeeUpi={activeCarryPaymentState && upiPaymentData.isPayer ? (activeCarryPaymentState.payeeUpi ?? upiPaymentData.payeeUpi ?? null) : (upiPaymentData.payeeUpi || null)}
         payeeName={upiPaymentData.payeeName || "Assigned Carrier"}
         amount={upiPaymentData.amount}
         txId={upiPaymentData.txId}
         service="carry"
         isPayer={upiPaymentData.isPayer}
-        paymentStatus={upiPaymentData.paymentStatus}
+        paymentStatus={activeCarryPaymentState?.paymentStatus ?? upiPaymentData.paymentStatus}
+        settledAt={activeCarryPaymentState?.settledAt}
+        paymentArrangement={activeCarryPaymentState?.paymentArrangement}
+        onOpenUpiApp={() => {
+          if (user?.id && upiPaymentData.requestId) {
+            savePendingPaymentIntent(user.id, "carry", upiPaymentData.requestId)
+          }
+        }}
         onReportPaid={handleReportPaid}
         onConfirmReceived={
           upiPaymentData.requestId
