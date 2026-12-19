@@ -578,7 +578,7 @@ export function CarryPage() {
     if (reqMatch) {
       return {
         paymentStatus: reqMatch.payment_status,
-        settledAt: reqMatch.updated_at,
+        settledAt: null,
         paymentArrangement: reqMatch.payment_arrangement,
         payeeUpi: reqMatch.carrier?.upi_id ?? null,
       }
@@ -587,7 +587,7 @@ export function CarryPage() {
     if (offerMatch) {
       return {
         paymentStatus: offerMatch.payment_status,
-        settledAt: offerMatch.updated_at,
+        settledAt: null,
         paymentArrangement: offerMatch.payment_arrangement,
         payeeUpi: null,
       }

@@ -2287,7 +2287,6 @@ export function RidePage() {
         service="ride"
         isPayer={upiPaymentData.isPayer}
         paymentStatus={activeRidePaymentTx?.payment_status ?? upiPaymentData.paymentStatus}
-        settledAt={activeRidePaymentTx?.updated_at}
         paymentArrangement={activeRidePaymentTx?.payment_arrangement}
         onOpenUpiApp={() => {
           if (user?.id && upiPaymentData.requestId) {

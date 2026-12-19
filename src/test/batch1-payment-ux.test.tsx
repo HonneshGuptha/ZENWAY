@@ -3,6 +3,7 @@ import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { UPIPaymentModal } from "@/components/UPIPaymentModal"
+import { PaymentReceiptView } from "@/components/PaymentReceiptView"
 import {
   clearPendingPaymentIntent,
   getPendingPaymentIntent,
@@ -281,10 +282,90 @@ describe("Batch 1: Shared Payment UX", () => {
       )
     })
     expect(document.body.textContent).toContain("Payment complete")
-    expect(document.body.textContent).toContain("ZENWAY RENT RECEIPT")
+    expect(document.body.textContent).toContain("ZENWAY RENT")
+    expect(document.body.textContent).toContain("Paid Receipt")
+    expect(document.body.textContent).toContain("TOTAL PAID")
     expect(document.body.textContent).toContain("Security Deposit (handover)")
     expect(document.body.textContent).toContain("UTR999")
+    expect(document.body.textContent).not.toContain("Confirmed just now")
+    expect(document.body.textContent).not.toContain("owner@upi")
     expect(hasCelebratedReceipt("user-1", "rent", "tx-live-1")).toBe(true)
+
+    // Reopening the modal on settled must not trigger a repeated celebration
+    await act(async () => {
+      root.render(
+        <UPIPaymentModal
+          isOpen={false}
+          onClose={() => {}}
+          userId="user-1"
+          txId="tx-live-1"
+          payeeUpi="owner@upi"
+          payeeName="Asha Rao"
+          amount={250}
+          depositAmount={500}
+          service="rent"
+          isPayer={true}
+          paymentStatus="settled"
+        />
+      )
+    })
+    await act(async () => {
+      root.render(
+        <UPIPaymentModal
+          isOpen={true}
+          onClose={() => {}}
+          userId="user-1"
+          txId="tx-live-1"
+          payeeUpi="owner@upi"
+          payeeName="Asha Rao"
+          amount={250}
+          depositAmount={500}
+          service="rent"
+          isPayer={true}
+          paymentStatus="settled"
+        />
+      )
+    })
+    expect(document.body.textContent).toContain("Payment complete")
+    expect(document.body.textContent).toContain("Paid Receipt")
+  })
+
+  it("renders Paid vs Received receipts across Rent, Ride, and Carry without leaking UPI IDs or fake dates", async () => {
+    await act(async () => {
+      root.render(
+        <PaymentReceiptView
+          service="ride"
+          isPayer={false}
+          amount={120}
+          payeeName="Rohan"
+          settledAt={null}
+          celebrate={false}
+        />
+      )
+    })
+    expect(document.body.textContent).toContain("ZENWAY RIDE")
+    expect(document.body.textContent).toContain("Received Receipt")
+    expect(document.body.textContent).toContain("TOTAL RECEIVED")
+    expect(document.body.textContent).toContain("₹120")
+    expect(document.body.textContent).not.toContain("Confirmed just now")
+    expect(document.body.textContent).not.toContain("Date")
+
+    await act(async () => {
+      root.render(
+        <PaymentReceiptView
+          service="carry"
+          isPayer={true}
+          amount={75}
+          payeeName="Meera"
+          settledAt="2026-12-19T06:00:00Z"
+          celebrate={false}
+        />
+      )
+    })
+    expect(document.body.textContent).toContain("ZENWAY CARRY")
+    expect(document.body.textContent).toContain("Paid Receipt")
+    expect(document.body.textContent).toContain("TOTAL PAID")
+    expect(document.body.textContent).toContain("Date")
   })
 
   it("scopes pending payment resume intents by user and service and parses UTR references", () => {

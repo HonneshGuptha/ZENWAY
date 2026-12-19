@@ -193,6 +193,7 @@ export const UPIPaymentModal: React.FC<UPIPaymentModalProps> = ({
           <div className="mb-4 w-full">
             <PaymentReceiptView
               service={service}
+              isPayer={isPayer}
               amount={numericAmount}
               depositAmount={depositAmount}
               payeeName={payeeName}

@@ -82,7 +82,7 @@ export function ActivityPage() {
             status: r.status,
             paymentStatus: r.payment_status,
             paymentArrangement: r.payment_arrangement,
-            settledAt: r.updated_at || r.created_at,
+            settledAt: null,
             depositAmount: r.deposit_amount,
             amount: r.total_price,
             timestamp: r.created_at,
@@ -119,7 +119,7 @@ export function ActivityPage() {
               status: r.status,
               paymentStatus: r.payment_status,
               paymentArrangement: r.payment_arrangement,
-              settledAt: r.updated_at || r.created_at,
+              settledAt: null,
               depositAmount: r.deposit_amount,
               peerName: r.renter?.full_name || "Student",
               amount: r.total_price,
@@ -150,7 +150,7 @@ export function ActivityPage() {
             status: r.status,
             paymentStatus: r.payment_status,
             paymentArrangement: r.payment_arrangement,
-            settledAt: r.updated_at || r.created_at,
+            settledAt: null,
             amount: r.total_price ?? (r.ride?.price_per_seat || 0) * r.seats_requested,
             timestamp: r.created_at,
             rawItem: r,
@@ -197,7 +197,7 @@ export function ActivityPage() {
             status: c.status,
             paymentStatus: c.payment_status,
             paymentArrangement: c.payment_arrangement,
-            settledAt: c.updated_at || c.created_at,
+            settledAt: null,
             amount: c.reward_amount,
             timestamp: c.created_at,
             rawItem: c,
@@ -229,7 +229,7 @@ export function ActivityPage() {
             status: effectiveStatus,
             paymentStatus: c.request?.payment_status,
             paymentArrangement: c.request?.payment_arrangement,
-            settledAt: c.request?.updated_at || c.created_at,
+            settledAt: null,
             amount: c.request?.reward_amount ?? null,
             timestamp: c.created_at,
             rawItem: c,
@@ -510,6 +510,7 @@ export function ActivityPage() {
           {receiptItem && receiptItem.amount != null && (
             <PaymentReceiptView
               service={receiptItem.service}
+              isPayer={receiptItem.role === "customer"}
               amount={receiptItem.amount}
               depositAmount={receiptItem.depositAmount}
               payeeName={receiptItem.peerName}

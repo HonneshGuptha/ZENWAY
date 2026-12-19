@@ -1995,7 +1995,6 @@ export function RentPage() {
         service="rent"
         isPayer={upiPaymentData.isPayer}
         paymentStatus={activeRentPaymentTx?.payment_status ?? upiPaymentData.paymentStatus}
-        settledAt={activeRentPaymentTx?.updated_at}
         paymentArrangement={activeRentPaymentTx?.payment_arrangement}
         onOpenUpiApp={() => {
           if (user?.id && upiPaymentData.requestId) {
