@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest"
+import { deduplicateNotifications as ctxDeduplicateNotifications } from "@/context/NotificationContext"
 
 // Replicate the deduplication algorithm from NotificationsDropdown
 interface NotificationRecord {
@@ -70,6 +71,9 @@ describe("Notification Deduplication Integrity", () => {
     const result = deduplicateNotifications([rpcNotification, triggerNotification])
     expect(result).toHaveLength(1)
     expect(result[0].id).toBe("notif-uuid-1")
+
+    const ctxResult = ctxDeduplicateNotifications([rpcNotification, triggerNotification])
+    expect(ctxResult).toHaveLength(1)
   })
 
   it("deduplicates twin database records from concurrent RPC and trigger dispatches (carry)", () => {

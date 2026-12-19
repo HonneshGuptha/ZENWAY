@@ -64,7 +64,7 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
     if (currentPath === "/rent") return "rent"
     if (currentPath === "/ride") return "ride"
     if (currentPath === "/carry") return "carry"
-    if (currentPath === "/activity") return "activity"
+    if (currentPath === "/activity" || currentPath === "/receipt") return "activity"
     if (currentPath === "/profile") return "profile"
     return "home"
   }, [currentPath])

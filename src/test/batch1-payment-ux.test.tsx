@@ -368,6 +368,79 @@ describe("Batch 1: Shared Payment UX", () => {
     expect(document.body.textContent).toContain("Date")
   })
 
+  it("triggers onSettledRedirect only on live transition to settled, never on UPI return or reported_paid", async () => {
+    const onSettledRedirect = vi.fn()
+    const onReportPaid = vi.fn().mockResolvedValue(undefined)
+
+    await act(async () => {
+      root.render(
+        <UPIPaymentModal
+          isOpen={true}
+          onClose={() => {}}
+          userId="user-1"
+          txId="tx-redirect-1"
+          payeeUpi="owner@upi"
+          payeeName="Asha Rao"
+          amount={250}
+          service="rent"
+          isPayer={true}
+          paymentStatus="pending"
+          onReportPaid={onReportPaid}
+          onSettledRedirect={onSettledRedirect}
+        />
+      )
+    })
+
+    // Clicking "Pay with UPI" and returning does not redirect
+    const payLink = document.body.querySelector('a[href^="upi://pay?"]') as HTMLAnchorElement | null
+    await act(async () => {
+      payLink?.click()
+    })
+    expect(onSettledRedirect).not.toHaveBeenCalled()
+
+    // Transition to reported_paid ("I've paid") does not redirect
+    await act(async () => {
+      root.render(
+        <UPIPaymentModal
+          isOpen={true}
+          onClose={() => {}}
+          userId="user-1"
+          txId="tx-redirect-1"
+          payeeUpi="owner@upi"
+          payeeName="Asha Rao"
+          amount={250}
+          service="rent"
+          isPayer={true}
+          paymentStatus="reported_paid"
+          onReportPaid={onReportPaid}
+          onSettledRedirect={onSettledRedirect}
+        />
+      )
+    })
+    expect(onSettledRedirect).not.toHaveBeenCalled()
+
+    // Realtime transition to settled triggers redirect exactly once
+    await act(async () => {
+      root.render(
+        <UPIPaymentModal
+          isOpen={true}
+          onClose={() => {}}
+          userId="user-1"
+          txId="tx-redirect-1"
+          payeeUpi="owner@upi"
+          payeeName="Asha Rao"
+          amount={250}
+          service="rent"
+          isPayer={true}
+          paymentStatus="settled"
+          onReportPaid={onReportPaid}
+          onSettledRedirect={onSettledRedirect}
+        />
+      )
+    })
+    expect(onSettledRedirect).toHaveBeenCalledTimes(1)
+  })
+
   it("scopes pending payment resume intents by user and service and parses UTR references", () => {
     sessionStorage.clear()
     savePendingPaymentIntent("u1", "ride", "req-1")

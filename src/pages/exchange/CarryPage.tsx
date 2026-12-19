@@ -1763,6 +1763,14 @@ export function CarryPage() {
             ? () => handleConfirmPaymentReceived(upiPaymentData.requestId!)
             : undefined
         }
+        onSettledRedirect={() => {
+          const targetId = upiPaymentData.requestId
+          setShowUPI(false)
+          if (user?.id) clearPendingPaymentIntent(user.id, "carry", targetId)
+          if (targetId) {
+            navigate(`/receipt?service=carry&id=${encodeURIComponent(targetId)}&celebrate=1`)
+          }
+        }}
       />
 
       {/* Incomplete Profile Completion Modal (Zero Data Loss) */}

@@ -2007,6 +2007,14 @@ export function RentPage() {
             ? () => handleConfirmPaymentReceived(upiPaymentData.requestId!)
             : undefined
         }
+        onSettledRedirect={() => {
+          const targetId = upiPaymentData.requestId
+          setShowUPI(false)
+          if (user?.id) clearPendingPaymentIntent(user.id, "rent", targetId)
+          if (targetId) {
+            navigate(`/receipt?service=rent&id=${encodeURIComponent(targetId)}&celebrate=1`)
+          }
+        }}
       />
 
       {/* Incomplete Profile Completion Modal (Zero Data Loss) */}

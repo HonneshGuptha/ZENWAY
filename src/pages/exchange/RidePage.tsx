@@ -2299,6 +2299,14 @@ export function RidePage() {
             ? () => handleConfirmPaymentReceived(upiPaymentData.requestId!)
             : undefined
         }
+        onSettledRedirect={() => {
+          const targetId = upiPaymentData.requestId
+          setShowUPI(false)
+          if (user?.id) clearPendingPaymentIntent(user.id, "ride", targetId)
+          if (targetId) {
+            navigate(`/receipt?service=ride&id=${encodeURIComponent(targetId)}&celebrate=1`)
+          }
+        }}
       />
 
       {/* Incomplete Profile Completion Modal (Zero Data Loss) */}

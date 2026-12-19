@@ -42,6 +42,7 @@ export interface UPIPaymentModalProps {
   onOpenUpiApp?: () => void
   onReportPaid?: (utr?: string) => Promise<void>
   onConfirmReceived?: () => Promise<void>
+  onSettledRedirect?: () => void
 }
 
 export const UPIPaymentModal: React.FC<UPIPaymentModalProps> = ({
@@ -61,6 +62,7 @@ export const UPIPaymentModal: React.FC<UPIPaymentModalProps> = ({
   onOpenUpiApp,
   onReportPaid,
   onConfirmReceived,
+  onSettledRedirect,
 }) => {
   const dialogRef = React.useRef<HTMLDivElement>(null)
   const [utrRef, setUtrRef] = React.useState("")
@@ -82,11 +84,32 @@ export const UPIPaymentModal: React.FC<UPIPaymentModalProps> = ({
   const isReported = hasReportedInModal || paymentStatus === "reported_paid"
   const isDisputed = paymentStatus === "disputed"
 
+  const onSettledRedirectRef = React.useRef(onSettledRedirect)
+  React.useEffect(() => {
+    onSettledRedirectRef.current = onSettledRedirect
+  }, [onSettledRedirect])
+
+  const prevLiveStatusRef = React.useRef<string | null | undefined>(paymentStatus)
+  React.useEffect(() => {
+    const prev = prevLiveStatusRef.current
+    prevLiveStatusRef.current = paymentStatus
+    if (
+      onSettledRedirectRef.current &&
+      isOpen &&
+      !isZeroAmount &&
+      txId &&
+      paymentStatus === "settled" &&
+      prev !== "settled"
+    ) {
+      onSettledRedirectRef.current()
+    }
+  }, [isOpen, isZeroAmount, txId, paymentStatus])
+
   // Trigger the celebration only once on the first live transition into settled for a paid transaction
   const [prevPaymentStatus, setPrevPaymentStatus] = React.useState<string | null | undefined>(paymentStatus)
   if (paymentStatus !== prevPaymentStatus) {
     setPrevPaymentStatus(paymentStatus)
-    if (isOpen && !isZeroAmount && txId && paymentStatus === "settled" && prevPaymentStatus !== "settled") {
+    if (!onSettledRedirect && isOpen && !isZeroAmount && txId && paymentStatus === "settled" && prevPaymentStatus !== "settled") {
       const uid = userId || "anon"
       if (!hasCelebratedReceipt(uid, service, txId)) {
         markReceiptCelebrated(uid, service, txId)

@@ -32,8 +32,8 @@ export function AppShell({
       {/* Global Header */}
       <Header currentTab={currentTab} onTabChange={handleTabChange} />
 
-      {/* Main Content Area: pb-28 when logged in ensures page content is never hidden behind floating bottom dock */}
-      <main className={`flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 ${user ? "pb-28" : "pb-20 md:pb-8"}`}>
+      {/* Main Content Area: extra bottom clearance + safe-area-inset-bottom ensures final cards scroll above floating dock */}
+      <main className={`flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 ${user ? "pb-[calc(7.5rem+env(safe-area-inset-bottom))]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8"}`}>
         {children}
       </main>
 

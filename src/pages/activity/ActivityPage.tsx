@@ -8,9 +8,6 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { StatusBadge } from "@/components/ui/StatusBadge"
 import { EmptyState } from "@/components/ui/EmptyState"
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import { PaymentReceiptView } from "@/components/PaymentReceiptView"
-import { parseUtrReference } from "@/utils/paymentResume"
 import {
   Activity,
   KeyRound,
@@ -53,7 +50,6 @@ export function ActivityPage() {
   const [activities, setActivities] = React.useState<UnifiedActivityItem[]>([])
   const [isLoading, setIsLoading] = React.useState(true)
   const [fetchError, setFetchError] = React.useState<string | null>(null)
-  const [receiptItem, setReceiptItem] = React.useState<UnifiedActivityItem | null>(null)
 
   const activityFeedRequest = React.useRef(0)
   const fetchAllActivities = React.useCallback(async (background = false) => {
@@ -479,7 +475,7 @@ export function ActivityPage() {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => setReceiptItem(item)}
+                          onClick={() => navigate(`/receipt?service=${item.service}&id=${encodeURIComponent(item.id)}`)}
                           className="text-xs h-8 gap-1.5 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
                         >
                           <Receipt className="size-3.5" />
@@ -504,31 +500,6 @@ export function ActivityPage() {
           })}
         </div>
       )}
-      <Dialog open={Boolean(receiptItem)} onOpenChange={(open) => { if (!open) setReceiptItem(null) }}>
-        <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col items-center gap-4 overflow-y-auto rounded-3xl bg-card p-6 text-card-foreground sm:p-7">
-          <DialogTitle className="sr-only">Transaction receipt</DialogTitle>
-          {receiptItem && receiptItem.amount != null && (
-            <PaymentReceiptView
-              service={receiptItem.service}
-              isPayer={receiptItem.role === "customer"}
-              amount={receiptItem.amount}
-              depositAmount={receiptItem.depositAmount}
-              payeeName={receiptItem.peerName}
-              settledAt={receiptItem.settledAt}
-              utrReference={parseUtrReference(receiptItem.paymentArrangement)}
-              celebrate={false}
-            />
-          )}
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => setReceiptItem(null)}
-            className="w-full rounded-2xl cursor-pointer"
-          >
-            Close
-          </Button>
-        </DialogContent>
-      </Dialog>
     </motion.div>
   )
 }

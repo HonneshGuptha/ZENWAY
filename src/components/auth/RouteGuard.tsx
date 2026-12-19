@@ -21,6 +21,7 @@ export function RouteGuard({ children }: RouteGuardProps) {
 
   const isProtectedUserRoute =
     currentPath === "/activity" ||
+    currentPath === "/receipt" ||
     currentPath === "/profile" ||
     currentPath === "/verify-student" ||
     currentPath === "/verification-status"

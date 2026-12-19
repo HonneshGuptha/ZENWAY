@@ -130,14 +130,14 @@ describe("PWA Install & Service Worker Safety", () => {
     expect(latest?.isInstallAvailable).toBe(false)
   })
 
-  it("places Install ZENWAY only in the public landing navbar and removes it from signed-in dropdown and Help", () => {
+  it("places Install ZENWAY on the public landing page near How It Works and removes it from Header and Help", () => {
     const headerSrc = fs.readFileSync(path.join(ROOT, "src/components/layout/Header.tsx"), "utf8")
+    const landingSrc = fs.readFileSync(path.join(ROOT, "src/components/home/HomeLanding.tsx"), "utf8")
     const helpSrc = fs.readFileSync(path.join(ROOT, "src/pages/support/HelpPage.tsx"), "utf8")
 
-    expect(headerSrc).toContain('const showLandingInstallCta = !user && currentPath === "/" && isInstallAvailable')
-    expect(headerSrc).toContain("Tap Share → Add to Home Screen")
-    // Signed-in dropdown no longer contains Install ZENWAY
-    expect(headerSrc.split("/* Logged-Out Top Bar:")[0]).not.toContain("Install ZENWAY")
+    expect(headerSrc).not.toContain("Install ZENWAY")
+    expect(landingSrc).toContain("Install ZENWAY")
+    expect(landingSrc).toContain("Tap Share → Add to Home Screen")
     expect(helpSrc).not.toContain("Install ZENWAY")
   })
 
