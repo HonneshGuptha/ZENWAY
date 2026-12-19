@@ -134,6 +134,7 @@ export function RentPage() {
 
   const [activeTab, setActiveTab] = React.useState<"browse" | "manage">("browse")
   const [vehicles, setVehicles] = React.useState<VehicleWithDetails[]>([])
+  const [ownedVehicles, setOwnedVehicles] = React.useState<Pick<VehicleWithDetails, "id" | "title" | "status">[]>([])
   const [incomingRequests, setIncomingRequests] = React.useState<RentalRequestItem[]>([])
   const [mySentRequests, setMySentRequests] = React.useState<RentalRequestItem[]>([])
   const [isLoading, setIsLoading] = React.useState(true)
@@ -289,8 +290,9 @@ export function RentPage() {
       const [myVehiclesRes, sentDataRes] = await Promise.all([
         supabase
           .from("vehicles")
-          .select("id")
-          .eq("owner_id", user.id),
+          .select("id, title, status")
+          .eq("owner_id", user.id)
+          .order("title"),
         supabase
           .from("rental_requests")
           .select(`
@@ -305,7 +307,10 @@ export function RentPage() {
 
       setMySentRequests(deduplicateById((sentDataRes.data || []) as any))
 
-      const myVehicleIds = (myVehiclesRes.data || []).map((v) => v.id)
+      if (myVehiclesRes.error) throw myVehiclesRes.error
+      const myVehicles = myVehiclesRes.data || []
+      setOwnedVehicles(myVehicles)
+      const myVehicleIds = myVehicles.map((v) => v.id)
       if (myVehicleIds.length > 0) {
         const { data: incomingData } = await supabase
           .from("rental_requests")
@@ -578,6 +583,37 @@ export function RentPage() {
     } catch (err: any) {
       console.error("[RentPage] Accept request error:", err)
       toast.error(err.message || "Failed to accept rental request.")
+    } finally {
+      actionLoadingIdRef.current = null
+      setActionLoadingId(null)
+    }
+  }
+
+  const handleRelistVehicle = async (vehicleId: string) => {
+    if (!userId || actionLoadingIdRef.current) return
+
+    actionLoadingIdRef.current = vehicleId
+    setActionLoadingId(vehicleId)
+    try {
+      const { data, error } = await supabase.from("vehicles")
+        .update({ status: "available" })
+        .eq("id", vehicleId)
+        .eq("owner_id", userId)
+        .eq("status", "paused")
+        .select("id")
+        .maybeSingle()
+
+      if (error) throw error
+      if (!data) {
+        toast.error("This vehicle is no longer paused.")
+      } else {
+        toast.success("Vehicle relisted.")
+      }
+      await Promise.all([fetchUserRentals(), fetchVehicles()])
+    } catch (error) {
+      toast.error(error && typeof error === "object" && "message" in error
+        ? String(error.message)
+        : "Could not relist the vehicle.")
     } finally {
       actionLoadingIdRef.current = null
       setActionLoadingId(null)
@@ -1020,6 +1056,27 @@ export function RentPage() {
       {/* MANAGE TAB CONTENT */}
       {activeTab === "manage" && (
         <div className="space-y-8">
+          {ownedVehicles.some((vehicle) => vehicle.status === "paused") && (
+            <section className="space-y-3" aria-label="Paused vehicles">
+              <h2 className="text-base font-semibold">Paused Vehicles</h2>
+              <p className="text-sm text-muted-foreground">Relist a vehicle when you are ready to take new requests.</p>
+              {ownedVehicles.filter((vehicle) => vehicle.status === "paused").map((vehicle) => (
+                <div key={vehicle.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
+                  <span className="text-sm font-medium">{vehicle.title}</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={actionLoadingId !== null}
+                    onClick={() => void handleRelistVehicle(vehicle.id)}
+                  >
+                    {actionLoadingId === vehicle.id ? "Relisting…" : "Relist"}
+                  </Button>
+                </div>
+              ))}
+            </section>
+          )}
+
           {/* Incoming Requests on My Vehicles */}
           <div className="space-y-4">
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
@@ -1038,6 +1095,7 @@ export function RentPage() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {incomingRequests.map((req) => {
+                  const listingPaused = ownedVehicles.some((vehicle) => vehicle.id === req.vehicle_id && vehicle.status === "paused")
                   const bookedAmount = Number(req.total_price ?? 0)
                   const evalState = evaluateRentalBookingState({
                     status: req.status,
@@ -1095,12 +1153,12 @@ export function RentPage() {
                           </Button>
                           <Button
                             size="sm"
-                            disabled={actionLoadingId === req.id}
+                            disabled={actionLoadingId === req.id || listingPaused}
                             onClick={() => handleAcceptRequest(req.id)}
                             className="text-xs h-8 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer gap-1.5"
                           >
                             {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
-                            <span>Accept Request</span>
+                            <span>{listingPaused ? "Relist to accept" : "Accept Request"}</span>
                           </Button>
                         </>
                       )}
