@@ -7,6 +7,7 @@ import {
   LogOut,
   UserCheck,
   ArrowRight,
+  Download,
 } from "lucide-react"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
@@ -23,6 +24,7 @@ import { NotificationsDropdown } from "@/components/notifications/NotificationsD
 import { ZenwayLogo } from "@/components/brand/ZenwayLogo"
 import { useAuth } from "@/context/AuthContext"
 import { useRouter } from "@/context/RouterContext"
+import { usePwaInstall } from "@/hooks/usePwaInstall"
 import { getStudentInitials } from "@/utils/formatters"
 
 export type NavTab = "home" | "rent" | "ride" | "carry" | "activity" | "profile"
@@ -53,6 +55,7 @@ export function Header({ currentTab, onTabChange }: HeaderProps) {
     isAdmin,
   } = useAuth()
   const { navigate } = useRouter()
+  const { isInstalled, canPromptInstall, isIos, triggerInstall } = usePwaInstall()
 
   // Compute clean student initials (e.g. "HO", "PK")
   const userInitials = React.useMemo(() => {
@@ -198,6 +201,21 @@ export function Header({ currentTab, onTabChange }: HeaderProps) {
                     <CheckCircle2 className="size-4 text-muted-foreground" />
                     <span>My Active Activity</span>
                   </DropdownMenuItem>
+                  {!isInstalled && (canPromptInstall || isIos) && (
+                    <DropdownMenuItem
+                      onClick={() => {
+                        if (canPromptInstall) {
+                          void triggerInstall()
+                        } else {
+                          navigate("/help")
+                        }
+                      }}
+                      className="gap-2 cursor-pointer"
+                    >
+                      <Download className="size-4 text-muted-foreground" />
+                      <span>Install ZENWAY</span>
+                    </DropdownMenuItem>
+                  )}
                   <div className="px-2 py-1.5 flex items-center justify-between text-xs text-muted-foreground">
                     <span>Appearance</span>
                     <ThemeToggle />

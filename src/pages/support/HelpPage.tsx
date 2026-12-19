@@ -4,6 +4,7 @@ import { useRouter } from "@/context/RouterContext"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { WalkthroughModal } from "@/components/onboarding/WalkthroughModal"
+import { usePwaInstall } from "@/hooks/usePwaInstall"
 import {
   HelpCircle,
   ArrowLeft,
@@ -12,6 +13,8 @@ import {
   Package,
   ChevronDown,
   PlayCircle,
+  Download,
+  Share,
 } from "lucide-react"
 import { pageTransitionVariants } from "@/lib/motion"
 
@@ -50,6 +53,7 @@ export function HelpPage() {
   const { navigate } = useRouter()
   const [openIndex, setOpenIndex] = React.useState<number | null>(0)
   const [showWalkthrough, setShowWalkthrough] = React.useState(false)
+  const { isInstalled, canPromptInstall, isIos, triggerInstall } = usePwaInstall()
 
   return (
     <motion.div
@@ -114,6 +118,43 @@ export function HelpPage() {
           </p>
         </Card>
       </div>
+
+      {!isInstalled && (
+        <Card id="install" className="border-border/80 shadow-xs">
+          <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+                <Download className="size-4 text-primary" />
+                <span>Install ZENWAY</span>
+              </div>
+              {isIos ? (
+                <p className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                  <span>On iPhone Safari, tap</span>
+                  <Share className="size-3.5 inline text-primary" />
+                  <span className="font-semibold text-foreground">Share</span>
+                  <span>then</span>
+                  <span className="font-semibold text-foreground">Add to Home Screen</span>.
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Launch ZENWAY as a standalone app from your home screen or desktop.
+                </p>
+              )}
+            </div>
+            {canPromptInstall && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void triggerInstall()}
+                className="gap-1.5 text-xs cursor-pointer shrink-0"
+              >
+                <Download className="size-3.5" />
+                <span>Install ZENWAY</span>
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <Card className="border-border/80 shadow-xs">
         <CardHeader>
