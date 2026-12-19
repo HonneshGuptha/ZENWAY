@@ -147,7 +147,7 @@ export function ActivityPage() {
             paymentStatus: r.payment_status,
             paymentArrangement: r.payment_arrangement,
             settledAt: null,
-            amount: r.total_price ?? (r.ride?.price_per_seat || 0) * r.seats_requested,
+            amount: r.total_price ?? (r.payment_status === "settled" ? null : (r.ride?.price_per_seat || 0) * r.seats_requested),
             timestamp: r.created_at,
             rawItem: r,
           })

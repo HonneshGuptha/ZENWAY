@@ -109,8 +109,8 @@ export function ReceiptPage() {
           const { data, error } = await supabase
             .from("ride_requests")
             .select(`
-              id, passenger_id, seats_requested, total_price, payment_status, payment_arrangement,
-              ride:rides(driver_id, price_per_seat, driver:public_profiles!rides_driver_id_fkey(full_name)),
+              id, passenger_id, total_price, payment_status, payment_arrangement,
+              ride:rides(driver_id, driver:public_profiles!rides_driver_id_fkey(full_name)),
               passenger:public_profiles!ride_requests_passenger_id_fkey(full_name)
             `)
             .eq("id", idParam)
@@ -119,7 +119,7 @@ export function ReceiptPage() {
           if (error) throw error
           const row = data as any
           const isParticipant = row && (row.passenger_id === user.id || row.ride?.driver_id === user.id)
-          const settledAmount = Number(row?.total_price ?? (row?.ride?.price_per_seat || 0) * (row?.seats_requested || 1))
+          const settledAmount = Number(row?.total_price)
           if (!row || !isParticipant || row.payment_status !== "settled" || !(settledAmount > 0)) {
             if (active) {
               setReceipt(null)
@@ -156,19 +156,16 @@ export function ReceiptPage() {
         const { data, error } = await supabase
           .from("carry_requests")
           .select(`
-            id, requester_id, reward_amount, payment_status, payment_arrangement,
+            id, requester_id, assigned_carrier_id, reward_amount, payment_status, payment_arrangement,
             requester:public_profiles!carry_requests_requester_id_fkey(full_name),
-            offers:carry_offers(carrier_id, status, carrier:public_profiles!carry_offers_carrier_id_fkey(full_name))
+            carrier:public_profiles!carry_requests_assigned_carrier_id_fkey(full_name)
           `)
           .eq("id", idParam)
           .maybeSingle()
 
         if (error) throw error
         const row = data as any
-        const acceptedOffer = Array.isArray(row?.offers)
-          ? row.offers.find((o: any) => o.status === "accepted") || row.offers[0]
-          : null
-        const isParticipant = row && (row.requester_id === user.id || acceptedOffer?.carrier_id === user.id)
+        const isParticipant = row && (row.requester_id === user.id || row.assigned_carrier_id === user.id)
         const settledAmount = Number(row?.reward_amount)
         if (!row || !isParticipant || row.payment_status !== "settled" || !(settledAmount > 0)) {
           if (active) {
@@ -185,7 +182,7 @@ export function ReceiptPage() {
           isPayer,
           amount: settledAmount,
           peerName: isPayer
-            ? (acceptedOffer?.carrier?.full_name || "Carrier")
+            ? (row.carrier?.full_name || "Carrier")
             : (row.requester?.full_name || "Sender"),
           utrReference: parseUtrReference(row.payment_arrangement),
         }
