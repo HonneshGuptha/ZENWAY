@@ -1,3 +1,4 @@
+import * as React from "react"
 import { motion, type Variants } from "motion/react"
 import {
   KeyRound,
@@ -17,6 +18,9 @@ import {
   Users,
   ChevronRight,
   Shield,
+  Download,
+  Share,
+  X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -24,6 +28,7 @@ import { ZenwayLogo } from "@/components/brand/ZenwayLogo"
 import type { NavTab } from "@/components/layout/Header"
 import { useRouter } from "@/context/RouterContext"
 import { useAuth } from "@/context/AuthContext"
+import { usePwaInstall } from "@/hooks/usePwaInstall"
 import { EASE_APPLE, DURATION } from "@/lib/motion"
 import { clearIntroSeen } from "@/components/ui/mascotConstants"
 
@@ -72,6 +77,16 @@ const sectionRevealVariants: Variants = {
 export function HomeLanding({ onNavigate }: HomeLandingProps) {
   const { navigate } = useRouter()
   const { user, isVerified, isPending, isUnverified } = useAuth()
+  const { isInstallAvailable, canPromptInstall, isIos, triggerInstall } = usePwaInstall()
+  const [showIosInstallHint, setShowIosInstallHint] = React.useState(false)
+
+  const handleInstallClick = () => {
+    if (canPromptInstall) {
+      void triggerInstall()
+    } else if (isIos) {
+      setShowIosInstallHint((prev) => !prev)
+    }
+  }
 
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id)
@@ -522,6 +537,36 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
           <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
             From search to campus meetup in three simple, privacy-first steps.
           </p>
+          {isInstallAvailable && (
+            <div className="pt-2 flex flex-col items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleInstallClick}
+                className="h-9 px-4 rounded-full border-border/80 bg-background/90 hover:bg-muted text-foreground text-xs font-semibold gap-2 cursor-pointer"
+              >
+                <Download className="size-3.5 text-primary" />
+                <span>Install ZENWAY</span>
+              </Button>
+              {showIosInstallHint && isIos && !canPromptInstall && (
+                <div
+                  role="status"
+                  className="flex w-fit max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs text-foreground shadow-sm"
+                >
+                  <Share className="size-3.5 shrink-0 text-primary" />
+                  <span>Tap Share → Add to Home Screen</span>
+                  <button
+                    type="button"
+                    aria-label="Close install hint"
+                    onClick={() => setShowIosInstallHint(false)}
+                    className="ml-1 cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </motion.div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 relative">

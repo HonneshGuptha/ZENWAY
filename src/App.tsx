@@ -28,6 +28,7 @@ import { RentPage } from "@/pages/exchange/RentPage"
 import { RidePage } from "@/pages/exchange/RidePage"
 import { CarryPage } from "@/pages/exchange/CarryPage"
 import { ActivityPage } from "@/pages/activity/ActivityPage"
+const ReceiptPage = React.lazy(() => import("@/pages/activity/ReceiptPage").then(m => ({ default: m.ReceiptPage })))
 
 // Support and Legal pages
 const TermsPage = React.lazy(() => import("@/pages/legal/TermsPage").then(m => ({ default: m.TermsPage })))
@@ -132,6 +133,7 @@ function App() {
     currentPath === "/ride" ||
     currentPath === "/carry" ||
     currentPath === "/activity" ||
+    currentPath === "/receipt" ||
     currentPath === "/profile" ||
     currentTab === "rent" ||
     currentTab === "ride" ||
@@ -341,10 +343,16 @@ function App() {
                   </motion.div>
                 )}
 
-                {/* 6. UNIFIED ACTIVITY ROUTE */}
-                {(currentPath === "/activity" || currentTab === "activity") && (
+                {/* 6. UNIFIED ACTIVITY & DEDICATED RECEIPT ROUTES */}
+                {(currentPath === "/activity" || (currentTab === "activity" && currentPath !== "/receipt")) && (
                   <motion.div key="activity" variants={pageTransitionVariants} initial="initial" animate="animate" exit="exit">
                     <ActivityPage />
+                  </motion.div>
+                )}
+
+                {currentPath === "/receipt" && (
+                  <motion.div key="receipt" variants={pageTransitionVariants} initial="initial" animate="animate" exit="exit">
+                    <ReceiptPage />
                   </motion.div>
                 )}
 

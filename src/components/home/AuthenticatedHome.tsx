@@ -9,8 +9,6 @@ import {
   ArrowRight,
   QrCode,
   Activity,
-  CheckCircle2,
-  Navigation,
   ChevronRight,
   Bell,
   ShieldAlert,
@@ -19,6 +17,7 @@ import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/context/AuthContext"
 import { useRouter } from "@/context/RouterContext"
 import { ZenwayMascot } from "@/components/ui/ZenwayMascot"
+import { FirstTimeWalkthrough } from "@/components/onboarding/FirstTimeWalkthrough"
 import { EASE_APPLE } from "@/lib/motion"
 import type { NavTab } from "@/components/layout/Header"
 
@@ -456,7 +455,7 @@ export function AuthenticatedHome({ onNavigate }: AuthenticatedHomeProps) {
       </motion.div>
 
       {/* 3. QUICK ACCESS & LIVE SUMMARY STRIP */}
-      <motion.div variants={itemVariants} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <motion.div variants={itemVariants} className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
         {/* UPI Payment Status */}
         <div
           onClick={() => onNavigate("profile")}
@@ -538,21 +537,11 @@ export function AuthenticatedHome({ onNavigate }: AuthenticatedHomeProps) {
           </div>
           <ChevronRight className="size-4 text-muted-foreground shrink-0" />
         </div>
-
-        {/* Direct Landmark Handoff */}
-        <div className="rounded-2xl border border-border/80 bg-card/70 p-4 flex items-center justify-between shadow-2xs min-h-[56px]">
-          <div className="flex items-center gap-3">
-            <div className="size-10 rounded-xl bg-secondary text-foreground flex items-center justify-center shrink-0">
-              <Navigation className="size-5" />
-            </div>
-            <div>
-              <div className="text-xs font-bold text-foreground">Safe Handoff</div>
-              <div className="text-[11px] text-muted-foreground">Hostel & Main Gates</div>
-            </div>
-          </div>
-          <CheckCircle2 className="size-4 text-emerald-500 shrink-0" />
-        </div>
       </motion.div>
+
+      {user?.id && isVerified && profile?.role === "student" && (
+        <FirstTimeWalkthrough key={user.id} />
+      )}
     </motion.div>
   )
 }

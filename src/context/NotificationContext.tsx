@@ -29,6 +29,20 @@ export interface ShowMascotNotificationParams {
   durationMs?: number
 }
 
+function getNotificationDedupKeys(n: NotificationRecord): string[] {
+  const entityRefs = [
+    n.data?.request_id,
+    n.data?.rental_request_id,
+    n.data?.ride_request_id,
+    n.data?.carry_offer_id,
+    n.data?.offer_id,
+  ].filter(Boolean)
+
+  return entityRefs.length > 0
+    ? entityRefs.map((ref) => `${n.user_id}:${n.type}:${ref}`)
+    : [`${n.user_id}:${n.id}`]
+}
+
 export function deduplicateNotifications(list: NotificationRecord[]): NotificationRecord[] {
   const seen = new Set<string>()
   const result: NotificationRecord[] = []
@@ -36,19 +50,7 @@ export function deduplicateNotifications(list: NotificationRecord[]): Notificati
   for (const n of list) {
     if (seen.has(n.id)) continue
 
-    const entityRefs = [
-      n.data?.request_id,
-      n.data?.rental_request_id,
-      n.data?.ride_request_id,
-      n.data?.carry_offer_id,
-      n.data?.offer_id,
-    ].filter(Boolean)
-
-    const keys =
-      entityRefs.length > 0
-        ? entityRefs.map((ref) => `${n.user_id}:${n.type}:${ref}`)
-        : [`${n.user_id}:${n.id}`]
-
+    const keys = getNotificationDedupKeys(n)
     if (keys.some((k) => seen.has(k))) continue
 
     seen.add(n.id)
@@ -192,7 +194,12 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 
       const list = (data || []) as NotificationRecord[]
       const deduped = deduplicateNotifications(list)
-      for (const n of deduped) session.knownIds.add(n.id)
+      for (const n of deduped) {
+        session.knownIds.add(n.id)
+        for (const key of getNotificationDedupKeys(n)) {
+          session.knownIds.add(key)
+        }
+      }
       update(state => ({ ...state, history: deduped }))
     } catch (err) {
       console.error("[Notifications] Fetch error:", err)
@@ -222,8 +229,15 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           const newNotif = payload.new as NotificationRecord
 
           if (!subscribed || newNotif.user_id !== userId) return
-          const showMascot = !newNotif.is_read && !session.knownIds.has(newNotif.id)
+          const dedupKeys = getNotificationDedupKeys(newNotif)
+          const alreadyKnown =
+            session.knownIds.has(newNotif.id) ||
+            dedupKeys.some((k) => session.knownIds.has(k))
+          const showMascot = !newNotif.is_read && !alreadyKnown
           session.knownIds.add(newNotif.id)
+          for (const key of dedupKeys) {
+            session.knownIds.add(key)
+          }
           update(state => ({
             ...state,
             history: deduplicateNotifications([newNotif, ...state.history]),

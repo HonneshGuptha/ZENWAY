@@ -35,8 +35,11 @@ export interface CarryDeliveryEvaluation {
   isPaidDelivery: boolean
   canOpenUPI: boolean
   canReportPayment: boolean
+  canReceivePayment: boolean
   isAwaitingReceipt: boolean
   canConfirmPaymentReceipt: boolean
+  isSettled: boolean
+  isDisputed: boolean
   helperText: string
 }
 
@@ -70,6 +73,17 @@ export function evaluateCarryDeliveryState(params: {
   const numericReward = rewardAmount == null ? 0 : Number(rewardAmount)
   const isPaidDelivery = !isNaN(numericReward) && numericReward > 0
 
+  const isDisputedPayment = paymentStatus === "disputed"
+  const baseNoPayment = {
+    canOpenUPI: false,
+    canReportPayment: false,
+    canReceivePayment: false,
+    isAwaitingReceipt: false,
+    canConfirmPaymentReceipt: false,
+    isSettled: false,
+    isDisputed: isDisputedPayment,
+  }
+
   if (userRole === "carrier" && normalizedOfferStatus !== "accepted") {
     return {
       stage: "offer_inactive",
@@ -81,10 +95,7 @@ export function evaluateCarryDeliveryState(params: {
       peerHasConfirmed: false,
       isDelivered: false,
       isPaidDelivery,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
       helperText:
         normalizedOfferStatus === "pending"
           ? "Waiting for requester to accept an offer."
@@ -105,10 +116,7 @@ export function evaluateCarryDeliveryState(params: {
       peerHasConfirmed: false,
       isDelivered: false,
       isPaidDelivery,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
       helperText: "This delivery request has been cancelled.",
     }
   }
@@ -124,10 +132,8 @@ export function evaluateCarryDeliveryState(params: {
       peerHasConfirmed: false,
       isDelivered: false,
       isPaidDelivery,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
+      isDisputed: true,
       helperText: "This delivery is currently under dispute review.",
     }
   }
@@ -143,10 +149,7 @@ export function evaluateCarryDeliveryState(params: {
       peerHasConfirmed: false,
       isDelivered: false,
       isPaidDelivery,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
       helperText: "Open for carrier offers.",
     }
   }
@@ -162,10 +165,7 @@ export function evaluateCarryDeliveryState(params: {
       peerHasConfirmed: false,
       isDelivered: false,
       isPaidDelivery,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
       helperText:
         userRole === "carrier"
           ? "Offer accepted. Collect the package and mark In-Transit when you pick it up."
@@ -190,15 +190,29 @@ export function evaluateCarryDeliveryState(params: {
         peerHasConfirmed: true,
         isDelivered: true,
         isPaidDelivery: false,
-        canOpenUPI: false,
-        canReportPayment: false,
-        isAwaitingReceipt: false,
-        canConfirmPaymentReceipt: false,
+        ...baseNoPayment,
         helperText: "Delivery handoff completed. No reward payment required.",
       }
     }
 
     const normalizedPaymentStatus = paymentStatus || "pending"
+    if (normalizedPaymentStatus === "disputed") {
+      return {
+        stage: "disputed",
+        displayStatus: "disputed",
+        canMarkInTransit: false,
+        canConfirmDelivery: false,
+        isAwaitingPeerConfirmation: false,
+        userHasConfirmed: true,
+        peerHasConfirmed: true,
+        isDelivered: true,
+        isPaidDelivery: true,
+        ...baseNoPayment,
+        isDisputed: true,
+        helperText: "Payment is under dispute review.",
+      }
+    }
+
     if (normalizedPaymentStatus === "settled") {
       return {
         stage: "delivered",
@@ -210,10 +224,8 @@ export function evaluateCarryDeliveryState(params: {
         peerHasConfirmed: true,
         isDelivered: true,
         isPaidDelivery: true,
-        canOpenUPI: false,
-        canReportPayment: false,
-        isAwaitingReceipt: false,
-        canConfirmPaymentReceipt: false,
+        ...baseNoPayment,
+        isSettled: true,
         helperText: "Delivery completed and payment settled.",
       }
     }
@@ -231,8 +243,11 @@ export function evaluateCarryDeliveryState(params: {
         isPaidDelivery: true,
         canOpenUPI: false,
         canReportPayment: false,
+        canReceivePayment: userRole === "carrier",
         isAwaitingReceipt: userRole === "requester",
         canConfirmPaymentReceipt: userRole === "carrier",
+        isSettled: false,
+        isDisputed: false,
         helperText:
           userRole === "requester"
             ? "Payment reported sent. Waiting for carrier verification."
@@ -252,8 +267,11 @@ export function evaluateCarryDeliveryState(params: {
       isPaidDelivery: true,
       canOpenUPI: userRole === "requester",
       canReportPayment: userRole === "requester",
+      canReceivePayment: userRole === "carrier",
       isAwaitingReceipt: false,
       canConfirmPaymentReceipt: false,
+      isSettled: false,
+      isDisputed: false,
       helperText:
         userRole === "requester"
           ? "Delivery completed! Please open UPI to pay your carrier."
@@ -273,10 +291,7 @@ export function evaluateCarryDeliveryState(params: {
         peerHasConfirmed: false,
         isDelivered: false,
         isPaidDelivery,
-        canOpenUPI: false,
-        canReportPayment: false,
-        isAwaitingReceipt: false,
-        canConfirmPaymentReceipt: false,
+        ...baseNoPayment,
         helperText:
           userRole === "requester"
             ? "Delivery confirmed — waiting for carrier confirmation."
@@ -295,10 +310,7 @@ export function evaluateCarryDeliveryState(params: {
         peerHasConfirmed: true,
         isDelivered: false,
         isPaidDelivery,
-        canOpenUPI: false,
-        canReportPayment: false,
-        isAwaitingReceipt: false,
-        canConfirmPaymentReceipt: false,
+        ...baseNoPayment,
         helperText:
           userRole === "requester"
             ? "Carrier confirmed delivery — confirm receipt to complete."
@@ -316,10 +328,7 @@ export function evaluateCarryDeliveryState(params: {
       peerHasConfirmed,
       isDelivered: false,
       isPaidDelivery,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
       helperText: "Package is in transit. Confirm delivery once handoff is complete.",
     }
   }
@@ -334,10 +343,7 @@ export function evaluateCarryDeliveryState(params: {
     peerHasConfirmed: false,
     isDelivered: false,
     isPaidDelivery,
-    canOpenUPI: false,
-    canReportPayment: false,
-    isAwaitingReceipt: false,
-    canConfirmPaymentReceipt: false,
+    ...baseNoPayment,
     helperText: "",
   }
 }

@@ -31,8 +31,11 @@ export interface RentalBookingEvaluation {
   isPaidRental: boolean
   canOpenUPI: boolean
   canReportPayment: boolean
+  canReceivePayment: boolean
   isAwaitingReceipt: boolean
   canConfirmPaymentReceipt: boolean
+  isSettled: boolean
+  isDisputed: boolean
   statusBadgeText: string
   helperText: string
 }
@@ -66,6 +69,18 @@ export function evaluateRentalBookingState(params: {
   const peerHasConfirmed =
     userRole === "renter" ? Boolean(ownerConfirmedAt) : Boolean(renterConfirmedAt)
 
+  const isSettledPayment = paymentStatus === "settled"
+  const isDisputedPayment = paymentStatus === "disputed"
+  const baseNoPayment = {
+    canOpenUPI: false,
+    canReportPayment: false,
+    canReceivePayment: false,
+    isAwaitingReceipt: false,
+    canConfirmPaymentReceipt: false,
+    isSettled: false,
+    isDisputed: isDisputedPayment,
+  }
+
   if (status === "cancelled") {
     return {
       stage: "cancelled",
@@ -75,10 +90,7 @@ export function evaluateRentalBookingState(params: {
       canConfirmCompletion: false,
       isAwaitingPeerConfirmation: false,
       isPaidRental,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
       statusBadgeText: "Cancelled",
       helperText: "This rental booking has been cancelled.",
     }
@@ -93,10 +105,7 @@ export function evaluateRentalBookingState(params: {
       canConfirmCompletion: false,
       isAwaitingPeerConfirmation: false,
       isPaidRental,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
       statusBadgeText: "Rejected",
       helperText: "This rental request was declined by the owner.",
     }
@@ -111,10 +120,7 @@ export function evaluateRentalBookingState(params: {
       canConfirmCompletion: false,
       isAwaitingPeerConfirmation: false,
       isPaidRental,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
       statusBadgeText: "Pending",
       helperText: "Awaiting owner review and approval.",
     }
@@ -134,17 +140,14 @@ export function evaluateRentalBookingState(params: {
         canConfirmCompletion: false,
         isAwaitingPeerConfirmation: false,
         isPaidRental: false,
-        canOpenUPI: false,
-        canReportPayment: false,
-        isAwaitingReceipt: false,
-        canConfirmPaymentReceipt: false,
+        ...baseNoPayment,
         statusBadgeText: "Completed",
         helperText: "Rental completed! No payment required for this exchange.",
       }
     }
 
     const normalizedPaymentStatus = paymentStatus || "pending"
-    if (normalizedPaymentStatus === "settled") {
+    if (normalizedPaymentStatus === "disputed") {
       return {
         stage: "completed",
         isFullyCompleted: true,
@@ -153,11 +156,25 @@ export function evaluateRentalBookingState(params: {
         canConfirmCompletion: false,
         isAwaitingPeerConfirmation: false,
         isPaidRental: true,
-        canOpenUPI: false,
-        canReportPayment: false,
-        isAwaitingReceipt: false,
-        canConfirmPaymentReceipt: false,
-        statusBadgeText: "Completed",
+        ...baseNoPayment,
+        isDisputed: true,
+        statusBadgeText: "Disputed",
+        helperText: "Payment is under dispute review.",
+      }
+    }
+
+    if (isSettledPayment) {
+      return {
+        stage: "completed",
+        isFullyCompleted: true,
+        userHasConfirmed: true,
+        peerHasConfirmed: true,
+        canConfirmCompletion: false,
+        isAwaitingPeerConfirmation: false,
+        isPaidRental: true,
+        ...baseNoPayment,
+        isSettled: true,
+        statusBadgeText: "Settled",
         helperText: "Rental completed and payment settled.",
       }
     }
@@ -173,8 +190,11 @@ export function evaluateRentalBookingState(params: {
         isPaidRental: true,
         canOpenUPI: false,
         canReportPayment: false,
+        canReceivePayment: userRole === "owner",
         isAwaitingReceipt: userRole === "renter",
         canConfirmPaymentReceipt: userRole === "owner",
+        isSettled: false,
+        isDisputed: false,
         statusBadgeText: "Completed",
         helperText:
           userRole === "renter"
@@ -193,8 +213,11 @@ export function evaluateRentalBookingState(params: {
       isPaidRental: true,
       canOpenUPI: userRole === "renter",
       canReportPayment: userRole === "renter",
+      canReceivePayment: userRole === "owner",
       isAwaitingReceipt: false,
       canConfirmPaymentReceipt: false,
+      isSettled: false,
+      isDisputed: false,
       statusBadgeText: "Completed",
       helperText:
         userRole === "renter"
@@ -213,10 +236,7 @@ export function evaluateRentalBookingState(params: {
       canConfirmCompletion: false,
       isAwaitingPeerConfirmation: true,
       isPaidRental,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
       statusBadgeText: status === "active" ? "Active" : "Accepted",
       helperText:
         userRole === "renter"
@@ -234,10 +254,7 @@ export function evaluateRentalBookingState(params: {
       canConfirmCompletion: true,
       isAwaitingPeerConfirmation: false,
       isPaidRental,
-      canOpenUPI: false,
-      canReportPayment: false,
-      isAwaitingReceipt: false,
-      canConfirmPaymentReceipt: false,
+      ...baseNoPayment,
       statusBadgeText: status === "active" ? "Active" : "Accepted",
       helperText:
         userRole === "renter"
@@ -254,10 +271,7 @@ export function evaluateRentalBookingState(params: {
     canConfirmCompletion: true,
     isAwaitingPeerConfirmation: false,
     isPaidRental,
-    canOpenUPI: false,
-    canReportPayment: false,
-    isAwaitingReceipt: false,
-    canConfirmPaymentReceipt: false,
+    ...baseNoPayment,
     statusBadgeText: status === "active" ? "Active" : "Accepted",
     helperText: "Rental active. Confirm completion when vehicle is returned.",
   }

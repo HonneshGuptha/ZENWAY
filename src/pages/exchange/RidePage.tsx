@@ -64,6 +64,11 @@ import { ReportModal } from "@/components/safety/ReportModal"
 import { CancellationModal } from "@/components/exchange/CancellationModal"
 import { DisputeModal } from "@/components/exchange/DisputeModal"
 import { UPIPaymentModal } from "@/components/UPIPaymentModal"
+import {
+  clearPendingPaymentIntent,
+  getPendingPaymentIntent,
+  savePendingPaymentIntent,
+} from "@/utils/paymentResume"
 import { ContactHandoffCard } from "@/components/ContactHandoffCard"
 import { StatusBadge } from "@/components/ui/StatusBadge"
 import { EmptyState } from "@/components/ui/EmptyState"
@@ -100,6 +105,7 @@ interface RideRequestItem {
   status: "pending" | "accepted" | "rejected" | "cancelled" | "completed"
   payment_status?: string | null
   payment_arrangement?: string | null
+  updated_at?: string | null
   passenger_confirmed_at?: string | null
   driver_confirmed_at?: string | null
   created_at: string
@@ -126,7 +132,7 @@ interface RideRequestItem {
 let rideChannelCleanup: Promise<unknown> = Promise.resolve()
 
 export function RidePage() {
-  const { user, isVerified } = useAuth()
+  const { user, profile, isVerified } = useAuth()
   const userId = user?.id
   const { navigate } = useRouter()
 
@@ -202,12 +208,14 @@ export function RidePage() {
     payeeUpi?: string | null
     requestId?: string
     isPayer?: boolean
+    paymentStatus?: string | null
   }>({
     amount: 0,
     txId: "",
     payeeName: "Student Peer",
     payeeUpi: null,
     isPayer: false,
+    paymentStatus: null,
   })
 
   // Fetch Available Rides
@@ -285,7 +293,7 @@ export function RidePage() {
           .from("ride_requests")
           .select(`
             id, ride_id, passenger_id, seats_requested, total_price, pickup_note, status,
-            payment_status, payment_arrangement, passenger_confirmed_at, driver_confirmed_at, created_at,
+            payment_status, payment_arrangement, passenger_confirmed_at, driver_confirmed_at, created_at, updated_at,
             ride:rides(origin_name, destination_name, departure_time, price_per_seat, available_seats, driver_id, driver:public_profiles!rides_driver_id_fkey(full_name, upi_id)),
             passenger:public_profiles!ride_requests_passenger_id_fkey(full_name, university_name, upi_id)
           `)
@@ -309,7 +317,7 @@ export function RidePage() {
           .from("ride_requests")
           .select(`
             id, ride_id, passenger_id, seats_requested, total_price, pickup_note, status,
-            payment_status, payment_arrangement, passenger_confirmed_at, driver_confirmed_at, created_at,
+            payment_status, payment_arrangement, passenger_confirmed_at, driver_confirmed_at, created_at, updated_at,
             ride:rides(origin_name, destination_name, departure_time, price_per_seat, available_seats, driver_id, driver:public_profiles!rides_driver_id_fkey(full_name, upi_id)),
             passenger:public_profiles!ride_requests_passenger_id_fkey(full_name, university_name, upi_id)
           `)
@@ -394,6 +402,7 @@ export function RidePage() {
     })
 
     document.addEventListener("visibilitychange", scheduleRefresh)
+    window.addEventListener("focus", scheduleRefresh)
     const fallback = window.setInterval(scheduleRefresh, 60_000)
 
     return () => {
@@ -401,6 +410,7 @@ export function RidePage() {
       window.clearTimeout(refreshTimer)
       window.clearInterval(fallback)
       document.removeEventListener("visibilitychange", scheduleRefresh)
+      window.removeEventListener("focus", scheduleRefresh)
       rideChannelCleanup = subscription.then(channel => {
         if (channel) return supabase.removeChannel(channel)
       }).catch(error => {
@@ -699,6 +709,9 @@ export function RidePage() {
       actionLoadingIdRef.current = requestId
       setActionLoadingId(requestId)
       await confirmRidePaymentReceived(requestId)
+      setUpiPaymentData((prev) =>
+        prev.requestId === requestId ? { ...prev, paymentStatus: "settled" } : prev
+      )
       toast.success("Payment confirmed as received! Transaction finalized.")
       await fetchUserRides()
     } catch (err: any) {
@@ -713,6 +726,9 @@ export function RidePage() {
   // Phase B2: Passenger Action - Open UPI Payment Modal (Only after completion where applicable)
   const handleOpenPassengerUPI = (req: RideRequestItem) => {
     const bookedAmount = Number(req.total_price ?? 0)
+    if (user?.id) {
+      savePendingPaymentIntent(user.id, "ride", req.id)
+    }
     setUpiPaymentData({
       amount: bookedAmount,
       txId: req.id,
@@ -720,6 +736,22 @@ export function RidePage() {
       payeeName: req.ride?.driver?.full_name || "Driver",
       payeeUpi: req.ride?.driver?.upi_id || null,
       isPayer: true,
+      paymentStatus: req.payment_status || "pending",
+    })
+    setShowUPI(true)
+  }
+
+  // Driver Action - Open Receive Payment QR Modal
+  const handleOpenDriverUPI = (req: RideRequestItem) => {
+    const bookedAmount = Number(req.total_price ?? 0)
+    setUpiPaymentData({
+      amount: bookedAmount,
+      txId: req.id,
+      requestId: req.id,
+      payeeName: profile?.full_name || "Driver",
+      payeeUpi: profile?.upi_id || null,
+      isPayer: false,
+      paymentStatus: req.payment_status || "pending",
     })
     setShowUPI(true)
   }
@@ -731,6 +763,36 @@ export function RidePage() {
     toast.success("Payment reported sent! Driver will verify and confirm receipt.")
     await fetchUserRides()
   }
+
+  const activeRidePaymentTx = React.useMemo(() => {
+    if (!upiPaymentData.requestId) return null
+    return (
+      mySentRequests.find((r) => r.id === upiPaymentData.requestId) ||
+      incomingRequests.find((r) => r.id === upiPaymentData.requestId) ||
+      null
+    )
+  }, [incomingRequests, mySentRequests, upiPaymentData.requestId])
+
+  const hasCheckedPaymentResumeRef = React.useRef(false)
+  React.useEffect(() => {
+    if (hasCheckedPaymentResumeRef.current || showUPI || !user?.id || !isVerified || isLoading) return
+    const pendingId = getPendingPaymentIntent(user.id, "ride")
+    if (!pendingId) {
+      hasCheckedPaymentResumeRef.current = true
+      return
+    }
+    const match = mySentRequests.find((r) => r.id === pendingId)
+    if (match && match.status === "completed" && Number(match.total_price ?? 0) > 0 && (match.payment_status === "pending" || match.payment_status === "reported_paid" || !match.payment_status)) {
+      hasCheckedPaymentResumeRef.current = true
+      queueMicrotask(() => {
+        setActiveTab("manage")
+        handleOpenPassengerUPI(match)
+      })
+    } else if (mySentRequests.length > 0) {
+      clearPendingPaymentIntent(user.id, "ride", pendingId)
+      hasCheckedPaymentResumeRef.current = true
+    }
+  }, [isLoading, isVerified, mySentRequests, showUPI, user?.id])
 
   // Review Submit
   const handleSubmitReview = async (e: React.FormEvent) => {
@@ -1280,6 +1342,17 @@ export function RidePage() {
 
                         {evalState.isFullyCompleted && (
                           <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/60 mt-2 flex-wrap">
+                            {evalState.canReceivePayment && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleOpenDriverUPI(req)}
+                                className="text-xs h-7 gap-1 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
+                              >
+                                <QrCode className="size-3" />
+                                <span>Receive payment</span>
+                              </Button>
+                            )}
                             {evalState.canConfirmPaymentReceipt && (
                               <Button
                                 size="sm"
@@ -1289,8 +1362,18 @@ export function RidePage() {
                               >
                                 {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
                                 <CheckCircle2 className="size-3" />
-                                <span>Confirm Payment Received</span>
+                                <span>Confirm receipt</span>
                               </Button>
+                            )}
+                            {evalState.isSettled && (
+                              <Badge variant="outline" className="text-[11px] border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10">
+                                Settled
+                              </Badge>
+                            )}
+                            {evalState.isDisputed && (
+                              <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                                Disputed
+                              </Badge>
                             )}
                             <Button
                               size="sm"
@@ -1442,6 +1525,16 @@ export function RidePage() {
                               Completion confirmed  Awaiting driver
                             </span>
                           )}
+                          {evalState.isSettled && (
+                            <Badge variant="outline" className="text-[11px] border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10">
+                              Settled
+                            </Badge>
+                          )}
+                          {evalState.isDisputed && (
+                            <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                              Disputed
+                            </Badge>
+                          )}
                           <Button
                             size="sm"
                             variant="outline"
@@ -1472,12 +1565,11 @@ export function RidePage() {
                           {evalState.canOpenUPI && (
                             <Button
                               size="sm"
-                              variant="outline"
                               onClick={() => handleOpenPassengerUPI(req)}
-                              className="text-xs h-7 gap-1 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
+                              className="text-xs h-7 gap-1 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
                             >
                               <QrCode className="size-3" />
-                              <span>Pay via UPI</span>
+                              <span>Pay with UPI</span>
                             </Button>
                           )}
                           {evalState.isAwaitingReceipt && (
@@ -1485,6 +1577,16 @@ export function RidePage() {
                               <CheckCircle2 className="size-3 text-emerald-600" />
                               <span>Payment Reported  Awaiting Driver Receipt</span>
                             </span>
+                          )}
+                          {evalState.isSettled && (
+                            <Badge variant="outline" className="text-[11px] border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10">
+                              Settled
+                            </Badge>
+                          )}
+                          {evalState.isDisputed && (
+                            <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                              Disputed
+                            </Badge>
                           )}
                           <Button
                             size="sm"
@@ -2173,14 +2275,38 @@ export function RidePage() {
       <UPIPaymentModal
         key={upiPaymentData.txId || "ride-upi"}
         isOpen={showUPI}
-        onClose={() => setShowUPI(false)}
-        payeeUpi={upiPaymentData.payeeUpi || null}
+        onClose={() => {
+          setShowUPI(false)
+          if (user?.id) clearPendingPaymentIntent(user.id, "ride", upiPaymentData.requestId)
+        }}
+        userId={user?.id}
+        payeeUpi={activeRidePaymentTx && upiPaymentData.isPayer ? (activeRidePaymentTx.ride?.driver?.upi_id ?? upiPaymentData.payeeUpi ?? null) : (upiPaymentData.payeeUpi || null)}
         payeeName={upiPaymentData.payeeName || "Student Peer"}
         amount={upiPaymentData.amount}
         txId={upiPaymentData.txId}
         service="ride"
         isPayer={upiPaymentData.isPayer}
+        paymentStatus={activeRidePaymentTx?.payment_status ?? upiPaymentData.paymentStatus}
+        paymentArrangement={activeRidePaymentTx?.payment_arrangement}
+        onOpenUpiApp={() => {
+          if (user?.id && upiPaymentData.requestId) {
+            savePendingPaymentIntent(user.id, "ride", upiPaymentData.requestId)
+          }
+        }}
         onReportPaid={handleReportPaid}
+        onConfirmReceived={
+          upiPaymentData.requestId
+            ? () => handleConfirmPaymentReceived(upiPaymentData.requestId!)
+            : undefined
+        }
+        onSettledRedirect={() => {
+          const targetId = upiPaymentData.requestId
+          setShowUPI(false)
+          if (user?.id) clearPendingPaymentIntent(user.id, "ride", targetId)
+          if (targetId) {
+            navigate(`/receipt?service=ride&id=${encodeURIComponent(targetId)}&celebrate=1`)
+          }
+        }}
       />
 
       {/* Incomplete Profile Completion Modal (Zero Data Loss) */}

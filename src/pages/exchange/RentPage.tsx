@@ -52,6 +52,11 @@ import { ReportModal } from "@/components/safety/ReportModal"
 import { CancellationModal } from "@/components/exchange/CancellationModal"
 import { DisputeModal } from "@/components/exchange/DisputeModal"
 import { UPIPaymentModal } from "@/components/UPIPaymentModal"
+import {
+  clearPendingPaymentIntent,
+  getPendingPaymentIntent,
+  savePendingPaymentIntent,
+} from "@/utils/paymentResume"
 import { ContactHandoffCard } from "@/components/ContactHandoffCard"
 import { StatusBadge } from "@/components/ui/StatusBadge"
 import { EmptyState } from "@/components/ui/EmptyState"
@@ -106,6 +111,7 @@ interface RentalRequestItem {
   status: "pending" | "accepted" | "rejected" | "active" | "completed" | "cancelled"
   payment_status?: "pending" | "reported_paid" | "settled" | "disputed" | null
   payment_arrangement?: string | null
+  updated_at?: string | null
   renter_confirmed_at?: string | null
   owner_confirmed_at?: string | null
   created_at: string
@@ -128,7 +134,7 @@ interface RentalRequestItem {
 }
 
 export function RentPage() {
-  const { user, isVerified } = useAuth()
+  const { user, profile, isVerified } = useAuth()
   const userId = user?.id
   const { navigate } = useRouter()
 
@@ -208,17 +214,21 @@ export function RentPage() {
   const profileGuard = useProfileGuard()
   const [upiPaymentData, setUpiPaymentData] = React.useState<{
     amount: number
+    depositAmount?: number
     txId: string
     requestId?: string
     payeeName?: string
     payeeUpi?: string | null
     isPayer?: boolean
+    paymentStatus?: string | null
   }>({
     amount: 0,
+    depositAmount: 0,
     txId: "",
     payeeName: "Student Peer",
     payeeUpi: null,
     isPayer: false,
+    paymentStatus: null,
   })
 
   // Fetch Available Vehicles
@@ -297,7 +307,7 @@ export function RentPage() {
           .from("rental_requests")
           .select(`
             id, vehicle_id, renter_id, owner_id, start_time, end_time, total_price, deposit_amount,
-            status, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at,
+            status, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at, updated_at,
             vehicle:vehicles(title, type, hourly_rate, pickup_location, owner_id, owner:public_profiles!vehicles_owner_id_fkey(full_name, upi_id)),
             renter:public_profiles!rental_requests_renter_id_fkey(full_name, university_name, upi_id)
           `)
@@ -316,7 +326,7 @@ export function RentPage() {
           .from("rental_requests")
           .select(`
             id, vehicle_id, renter_id, owner_id, start_time, end_time, total_price, deposit_amount,
-            status, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at,
+            status, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at, updated_at,
             vehicle:vehicles(title, type, hourly_rate, pickup_location, owner_id, owner:public_profiles!vehicles_owner_id_fkey(full_name, upi_id)),
             renter:public_profiles!rental_requests_renter_id_fkey(full_name, university_name, upi_id)
           `)
@@ -672,13 +682,34 @@ export function RentPage() {
   // Phase B3: Renter Action - Open UPI Modal after completion
   const handleOpenRenterUPI = (req: RentalRequestItem) => {
     const bookedAmount = Number(req.total_price ?? 0)
+    if (user?.id) {
+      savePendingPaymentIntent(user.id, "rent", req.id)
+    }
     setUpiPaymentData({
       amount: bookedAmount,
+      depositAmount: Number(req.deposit_amount ?? 0),
       txId: req.id,
       requestId: req.id,
       payeeName: req.vehicle?.owner?.full_name || "Vehicle Owner",
       payeeUpi: req.vehicle?.owner?.upi_id || null,
       isPayer: true,
+      paymentStatus: req.payment_status || "pending",
+    })
+    setShowUPI(true)
+  }
+
+  // Owner Action - Open Receive Payment QR Modal
+  const handleOpenOwnerUPI = (req: RentalRequestItem) => {
+    const bookedAmount = Number(req.total_price ?? 0)
+    setUpiPaymentData({
+      amount: bookedAmount,
+      depositAmount: Number(req.deposit_amount ?? 0),
+      txId: req.id,
+      requestId: req.id,
+      payeeName: profile?.full_name || "Vehicle Owner",
+      payeeUpi: profile?.upi_id || null,
+      isPayer: false,
+      paymentStatus: req.payment_status || "pending",
     })
     setShowUPI(true)
   }
@@ -698,6 +729,9 @@ export function RentPage() {
       actionLoadingIdRef.current = requestId
       setActionLoadingId(requestId)
       await confirmRentalPaymentReceived(requestId)
+      setUpiPaymentData((prev) =>
+        prev.requestId === requestId ? { ...prev, paymentStatus: "settled" } : prev
+      )
       toast.success("Payment confirmed as received! Rental finalized.")
       await fetchUserRentals()
     } catch (err: any) {
@@ -708,6 +742,36 @@ export function RentPage() {
       setActionLoadingId(null)
     }
   }
+
+  const activeRentPaymentTx = React.useMemo(() => {
+    if (!upiPaymentData.requestId) return null
+    return (
+      mySentRequests.find((r) => r.id === upiPaymentData.requestId) ||
+      incomingRequests.find((r) => r.id === upiPaymentData.requestId) ||
+      null
+    )
+  }, [incomingRequests, mySentRequests, upiPaymentData.requestId])
+
+  const hasCheckedPaymentResumeRef = React.useRef(false)
+  React.useEffect(() => {
+    if (hasCheckedPaymentResumeRef.current || showUPI || !user?.id || !isVerified || isLoading) return
+    const pendingId = getPendingPaymentIntent(user.id, "rent")
+    if (!pendingId) {
+      hasCheckedPaymentResumeRef.current = true
+      return
+    }
+    const match = mySentRequests.find((r) => r.id === pendingId)
+    if (match && match.status === "completed" && Number(match.total_price ?? 0) > 0 && (match.payment_status === "pending" || match.payment_status === "reported_paid" || !match.payment_status)) {
+      hasCheckedPaymentResumeRef.current = true
+      queueMicrotask(() => {
+        setActiveTab("manage")
+        handleOpenRenterUPI(match)
+      })
+    } else if (mySentRequests.length > 0) {
+      clearPendingPaymentIntent(user.id, "rent", pendingId)
+      hasCheckedPaymentResumeRef.current = true
+    }
+  }, [isLoading, isVerified, mySentRequests, showUPI, user?.id])
 
   // Submit Review
   const handleSubmitReview = async (e: React.FormEvent) => {
@@ -1193,6 +1257,17 @@ export function RentPage() {
                       )}
                       {evalState.isFullyCompleted && (
                         <div className="flex items-center gap-2 flex-wrap">
+                          {evalState.canReceivePayment && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleOpenOwnerUPI(req)}
+                              className="text-xs h-8 gap-1.5 cursor-pointer text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10"
+                            >
+                              <QrCode className="size-3.5" />
+                              <span>Receive payment</span>
+                            </Button>
+                          )}
                           {evalState.canConfirmPaymentReceipt && (
                             <Button
                               size="sm"
@@ -1202,8 +1277,18 @@ export function RentPage() {
                             >
                               {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
                               <CheckCircle2 className="size-3.5" />
-                              <span>Confirm Payment Received</span>
+                              <span>Confirm receipt</span>
                             </Button>
+                          )}
+                          {evalState.isSettled && (
+                            <Badge variant="outline" className="text-[11px] border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10">
+                              Settled
+                            </Badge>
+                          )}
+                          {evalState.isDisputed && (
+                            <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                              Disputed
+                            </Badge>
                           )}
                           <Button
                             size="sm"
@@ -1344,12 +1429,11 @@ export function RentPage() {
                           {evalState.canOpenUPI && (
                             <Button
                               size="sm"
-                              variant="outline"
                               onClick={() => handleOpenRenterUPI(req)}
-                              className="text-xs h-8 gap-1.5 cursor-pointer text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10"
+                              className="text-xs h-8 gap-1.5 cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white"
                             >
                               <QrCode className="size-3.5" />
-                              <span>Pay via UPI</span>
+                              <span>Pay with UPI</span>
                             </Button>
                           )}
                           {evalState.isAwaitingReceipt && (
@@ -1357,6 +1441,16 @@ export function RentPage() {
                               <CheckCircle2 className="size-3 text-emerald-600" />
                               <span>Payment Reported • Awaiting Owner Receipt</span>
                             </span>
+                          )}
+                          {evalState.isSettled && (
+                            <Badge variant="outline" className="text-[11px] border-emerald-500/30 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10">
+                              Settled
+                            </Badge>
+                          )}
+                          {evalState.isDisputed && (
+                            <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
+                              Disputed
+                            </Badge>
                           )}
                           <Button
                             size="sm"
@@ -1888,14 +1982,39 @@ export function RentPage() {
       <UPIPaymentModal
         key={upiPaymentData.txId || "rent-upi"}
         isOpen={showUPI}
-        onClose={() => setShowUPI(false)}
-        payeeUpi={upiPaymentData.payeeUpi || null}
+        onClose={() => {
+          setShowUPI(false)
+          if (user?.id) clearPendingPaymentIntent(user.id, "rent", upiPaymentData.requestId)
+        }}
+        userId={user?.id}
+        payeeUpi={activeRentPaymentTx && upiPaymentData.isPayer ? (activeRentPaymentTx.vehicle?.owner?.upi_id ?? upiPaymentData.payeeUpi ?? null) : (upiPaymentData.payeeUpi || null)}
         payeeName={upiPaymentData.payeeName || "Student Peer"}
         amount={upiPaymentData.amount}
+        depositAmount={upiPaymentData.depositAmount}
         txId={upiPaymentData.txId}
         service="rent"
         isPayer={upiPaymentData.isPayer}
+        paymentStatus={activeRentPaymentTx?.payment_status ?? upiPaymentData.paymentStatus}
+        paymentArrangement={activeRentPaymentTx?.payment_arrangement}
+        onOpenUpiApp={() => {
+          if (user?.id && upiPaymentData.requestId) {
+            savePendingPaymentIntent(user.id, "rent", upiPaymentData.requestId)
+          }
+        }}
         onReportPaid={handleReportPaid}
+        onConfirmReceived={
+          upiPaymentData.requestId
+            ? () => handleConfirmPaymentReceived(upiPaymentData.requestId!)
+            : undefined
+        }
+        onSettledRedirect={() => {
+          const targetId = upiPaymentData.requestId
+          setShowUPI(false)
+          if (user?.id) clearPendingPaymentIntent(user.id, "rent", targetId)
+          if (targetId) {
+            navigate(`/receipt?service=rent&id=${encodeURIComponent(targetId)}&celebrate=1`)
+          }
+        }}
       />
 
       {/* Incomplete Profile Completion Modal (Zero Data Loss) */}

@@ -1382,6 +1382,7 @@ export type Database = {
         Returns: Json
       }
       accept_carry_offer: { Args: { p_offer_id: string }; Returns: undefined }
+      claim_student_walkthrough: { Args: never; Returns: boolean }
       accept_rental_request: {
         Args: { p_request_id: string }
         Returns: undefined

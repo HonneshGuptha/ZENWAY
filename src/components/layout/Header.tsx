@@ -272,7 +272,7 @@ export function Header({ currentTab, onTabChange }: HeaderProps) {
               </motion.button>
             </nav>
 
-            {/* Mobile guest compact login button */}
+            {/* Mobile guest compact navbar menu */}
             <div className="flex md:hidden items-center gap-2">
               <ThemeToggle />
               <button

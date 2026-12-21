@@ -53,6 +53,7 @@ export function useRealtimeInvalidation({
     })
 
     document.addEventListener("visibilitychange", scheduleRefresh)
+    window.addEventListener("focus", scheduleRefresh)
     const fallback = window.setInterval(scheduleRefresh, 60_000)
 
     return () => {
@@ -60,6 +61,7 @@ export function useRealtimeInvalidation({
       window.clearTimeout(refreshTimer)
       window.clearInterval(fallback)
       document.removeEventListener("visibilitychange", scheduleRefresh)
+      window.removeEventListener("focus", scheduleRefresh)
       const nextCleanup = subscription
         .then((channel) => {
           if (channel) return supabase.removeChannel(channel)
