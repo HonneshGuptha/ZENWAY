@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { act } from "react"
+import { act, StrictMode } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WalkthroughModal } from "@/components/onboarding/WalkthroughModal"
-import {
-  hasCompletedWalkthrough,
-  markWalkthroughCompleted,
-} from "@/utils/walkthroughStorage"
+import { FirstTimeWalkthrough } from "@/components/onboarding/FirstTimeWalkthrough"
+
+const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }))
+vi.mock("@/lib/supabase", () => ({ supabase: { rpc } }))
 
 describe("First-time verified walkthrough", () => {
   let container: HTMLDivElement
@@ -14,7 +14,7 @@ describe("First-time verified walkthrough", () => {
 
   beforeEach(() => {
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-    localStorage.clear()
+    rpc.mockReset()
     container = document.createElement("div")
     document.body.appendChild(container)
     root = createRoot(container)
@@ -27,13 +27,33 @@ describe("First-time verified walkthrough", () => {
     container.remove()
   })
 
-  it("isolates walkthrough completion across accounts on shared devices", () => {
-    expect(hasCompletedWalkthrough("student-a")).toBe(false)
-    expect(hasCompletedWalkthrough("student-b")).toBe(false)
+  it("opens only on the first account claim and still opens for another new student", async () => {
+    rpc.mockResolvedValueOnce({ data: true, error: null })
+      .mockResolvedValueOnce({ data: false, error: null })
+      .mockResolvedValueOnce({ data: true, error: null })
 
-    markWalkthroughCompleted("student-a")
-    expect(hasCompletedWalkthrough("student-a")).toBe(true)
-    expect(hasCompletedWalkthrough("student-b")).toBe(false)
+    const visitHome = async (key: string) => {
+      await act(async () => {
+        root.render(<StrictMode><FirstTimeWalkthrough key={key} /></StrictMode>)
+      })
+    }
+
+    await visitHome("student-a-first-login")
+    expect(document.body.textContent).toContain("1. Browse")
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("claim_student_walkthrough")
+
+    await visitHome("student-a-next-login")
+    expect(document.body.textContent).not.toContain("1. Browse")
+
+    await visitHome("student-b-first-login")
+    expect(document.body.textContent).toContain("1. Browse")
+    expect(rpc).toHaveBeenCalledTimes(3)
+  })
+
+  it("keeps the automatic tutorial closed when its claim is unavailable", async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: "Unavailable" } })
+    await act(async () => { root.render(<FirstTimeWalkthrough />) })
+    expect(document.body.textContent).not.toContain("1. Browse")
   })
 
   it("walks through all 4 steps and supports Skip and Done", async () => {

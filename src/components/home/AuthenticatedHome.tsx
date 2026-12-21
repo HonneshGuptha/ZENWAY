@@ -17,11 +17,7 @@ import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/context/AuthContext"
 import { useRouter } from "@/context/RouterContext"
 import { ZenwayMascot } from "@/components/ui/ZenwayMascot"
-import { WalkthroughModal } from "@/components/onboarding/WalkthroughModal"
-import {
-  hasCompletedWalkthrough,
-  markWalkthroughCompleted,
-} from "@/utils/walkthroughStorage"
+import { FirstTimeWalkthrough } from "@/components/onboarding/FirstTimeWalkthrough"
 import { EASE_APPLE } from "@/lib/motion"
 import type { NavTab } from "@/components/layout/Header"
 
@@ -52,21 +48,6 @@ const itemVariants: Variants = {
 export function AuthenticatedHome({ onNavigate }: AuthenticatedHomeProps) {
   const { user, profile, isVerified, isPending } = useAuth()
   const { navigate } = useRouter()
-  const [dismissedWalkthroughUserId, setDismissedWalkthroughUserId] = React.useState<string | null>(null)
-
-  const showWalkthrough = Boolean(
-    isVerified &&
-      user?.id &&
-      dismissedWalkthroughUserId !== user.id &&
-      !hasCompletedWalkthrough(user.id)
-  )
-
-  const handleCompleteWalkthrough = () => {
-    if (user?.id) {
-      markWalkthroughCompleted(user.id)
-      setDismissedWalkthroughUserId(user.id)
-    }
-  }
 
   // Null-safe first name extraction
   const displayName = (() => {
@@ -558,11 +539,9 @@ export function AuthenticatedHome({ onNavigate }: AuthenticatedHomeProps) {
         </div>
       </motion.div>
 
-      <WalkthroughModal
-        isOpen={showWalkthrough}
-        onSkip={handleCompleteWalkthrough}
-        onDone={handleCompleteWalkthrough}
-      />
+      {user?.id && isVerified && profile?.role === "student" && (
+        <FirstTimeWalkthrough key={user.id} />
+      )}
     </motion.div>
   )
 }
