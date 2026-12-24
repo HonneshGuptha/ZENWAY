@@ -8,11 +8,12 @@ export function RentalLiveMap({ fix }: { fix: VisibleRentalLocation }) {
   const map = React.useRef<L.Map | null>(null)
   const marker = React.useRef<L.CircleMarker | null>(null)
   const accuracy = React.useRef<L.Circle | null>(null)
+  const initialPosition = React.useRef<L.LatLngTuple>([fix.latitude, fix.longitude])
 
   React.useEffect(() => {
     if (!element.current) return
     const instance = L.map(element.current, { scrollWheelZoom: false })
-    instance.setView([0, 0], 2)
+    instance.setView(initialPosition.current, 16)
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       referrerPolicy: "strict-origin-when-cross-origin",

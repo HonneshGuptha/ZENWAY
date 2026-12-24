@@ -16,5 +16,7 @@
 
 ## Release gates
 - Local automated session and UI regression tests: explicit start, correct RPC shape, role-specific UI, duplicate start, late start/stop race, permission/network failure, hidden tab, expired position, completion gate and map opt-in.
+- Isolated PostgreSQL/WASM contract: 10/10 checks passed using the actual two SQL migrations, synthetic profiles and booking, PostgreSQL role grants/RLS, and a minimal recording stub for Supabase Realtime. This is not a full Supabase service integration test. Reproduce with `npm install --prefix /tmp/zenway-pgtest @electric-sql/pglite@0.6.4`, then `RENTAL_PG_MODULE=/tmp/zenway-pgtest/node_modules/@electric-sql/pglite/dist/index.js node docs/qa/rental-location-contract.mjs`; no live DB is accessed.
+- Map CSP permits only the canonical tile host as an image source, preserving existing script and connection restrictions.
 - Before production: isolated staging build, two authorized QA test accounts and a synthetic active bicycle rental. Test renter start, owner read/refresh, unrelated account denied, renter cannot read owner endpoint, owner cannot publish, stop token isolation, expiry, completion/cancellation, reconnect, permission denial and mobile background behaviour. Confirm no coordinate payload in realtime messages and no map requests before consent.
 - Do not alter live user data. Do not promote preview, merge, or apply production migration until explicit owner release approval.

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { readFileSync } from "node:fs"
 import { createRentalLocationSession } from "@/services/rentalLocationSession"
 import { getRentalLocation, isRentalLocationEligible, publishRentalLocation, stopRentalLocation } from "@/services/rentalLocationService"
 
@@ -20,6 +21,14 @@ async function flush() { for (let i = 0; i < 10; i++) await Promise.resolve() }
 describe("Rent live location contract", () => {
   beforeEach(() => { rpc.mockReset(); vi.useFakeTimers(); vi.setSystemTime(now) })
   afterEach(() => vi.useRealTimers())
+
+  it("allows the exact optional map tile host without granting it script or API access", () => {
+    const config = JSON.parse(readFileSync("vercel.json", "utf8"))
+    const csp: string = config.headers[0].headers.find((h: { key: string }) => h.key === "Content-Security-Policy").value
+    expect(csp.split(";").find(s => s.trim().startsWith("img-src"))?.trim().split(" ")).toContain("https://tile.openstreetmap.org")
+    expect(csp.split(";").find(s => s.trim().startsWith("script-src"))).not.toContain("openstreetmap.org")
+    expect(csp.split(";").find(s => s.trim().startsWith("connect-src"))).not.toContain("openstreetmap.org")
+  })
 
   it("gates sharing on active window and both completion confirmations", () => {
     expect(isRentalLocationEligible(booking)).toBe(true)
