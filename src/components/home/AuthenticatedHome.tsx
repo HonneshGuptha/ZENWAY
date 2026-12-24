@@ -68,81 +68,49 @@ export function AuthenticatedHome({ onNavigate }: AuthenticatedHomeProps) {
     return "Good evening"
   })()
 
-  // Query pending incoming exchange requests awaiting current user action
-  const [pendingCounts, setPendingCounts] = React.useState<{
+  // Scope counts to the viewer and perform the existing independent queries in parallel.
+  const viewerId = user?.id
+  const [pendingResult, setPendingResult] = React.useState<{
+    viewerId: string
     rent: number
     ride: number
     carry: number
-  }>({ rent: 0, ride: 0, carry: 0 })
+  } | null>(null)
+  const pendingCounts = pendingResult?.viewerId === viewerId && pendingResult
+    ? pendingResult
+    : { rent: 0, ride: 0, carry: 0 }
 
   React.useEffect(() => {
-    if (!user) return
+    if (!viewerId) return
     let isMounted = true
 
     async function checkPendingRequests() {
       try {
-        // 1. Rent: pending requests on my vehicles
-        const { data: userVehicles } = await supabase
-          .from("vehicles")
-          .select("id")
-          .eq("owner_id", user!.id)
-        const vehicleIds = (userVehicles || []).map((v) => v.id)
-        let rentCount = 0
-        if (vehicleIds.length > 0) {
-          const { count } = await supabase
-            .from("rental_requests")
-            .select("id", { count: "exact", head: true })
-            .in("vehicle_id", vehicleIds)
-            .eq("status", "pending")
-          rentCount = count || 0
-        }
-
-        // 2. Ride: pending requests on my rides
-        const { data: userRides } = await supabase
-          .from("rides")
-          .select("id")
-          .eq("driver_id", user!.id)
-        const rideIds = (userRides || []).map((r) => r.id)
-        let rideCount = 0
-        if (rideIds.length > 0) {
-          const { count } = await supabase
-            .from("ride_requests")
-            .select("id", { count: "exact", head: true })
-            .in("ride_id", rideIds)
-            .eq("status", "pending")
-          rideCount = count || 0
-        }
-
-        // 3. Carry: pending offers on my open carry requests
-        const { data: userCarries } = await supabase
-          .from("carry_requests")
-          .select("id")
-          .eq("requester_id", user!.id)
-          .eq("status", "open")
-        const carryIds = (userCarries || []).map((c) => c.id)
-        let carryCount = 0
-        if (carryIds.length > 0) {
-          const { count } = await supabase
-            .from("carry_offers")
-            .select("id", { count: "exact", head: true })
-            .in("request_id", carryIds)
-            .eq("status", "pending")
-          carryCount = count || 0
-        }
-
-        if (isMounted) {
-          setPendingCounts({ rent: rentCount, ride: rideCount, carry: carryCount })
-        }
-      } catch (err) {
-        console.error("[AuthenticatedHome] Check pending error:", err)
+        const [vehicles, rides, carries] = await Promise.all([
+          supabase.from("vehicles").select("id").eq("owner_id", viewerId!),
+          supabase.from("rides").select("id").eq("driver_id", viewerId!),
+          supabase.from("carry_requests").select("id").eq("requester_id", viewerId!).eq("status", "open"),
+        ])
+        if (vehicles.error || rides.error || carries.error || !isMounted) return
+        const vehicleIds = (vehicles.data || []).map(v => v.id)
+        const rideIds = (rides.data || []).map(r => r.id)
+        const carryIds = (carries.data || []).map(c => c.id)
+        const empty = Promise.resolve({ count: 0, error: null })
+        const [rent, ride, carry] = await Promise.all([
+          vehicleIds.length ? supabase.from("rental_requests").select("id", { count: "exact", head: true }).in("vehicle_id", vehicleIds).eq("status", "pending") : empty,
+          rideIds.length ? supabase.from("ride_requests").select("id", { count: "exact", head: true }).in("ride_id", rideIds).eq("status", "pending") : empty,
+          carryIds.length ? supabase.from("carry_offers").select("id", { count: "exact", head: true }).in("request_id", carryIds).eq("status", "pending") : empty,
+        ])
+        if (!isMounted || rent.error || ride.error || carry.error) return
+        setPendingResult({ viewerId: viewerId!, rent: rent.count || 0, ride: ride.count || 0, carry: carry.count || 0 })
+      } catch {
+        // The dashboard links remain available even if the optional summary fails.
       }
     }
 
-    checkPendingRequests()
-    return () => {
-      isMounted = false
-    }
-  }, [user])
+    void checkPendingRequests()
+    return () => { isMounted = false }
+  }, [viewerId])
 
   const totalPending = pendingCounts.rent + pendingCounts.ride + pendingCounts.carry
 
@@ -151,12 +119,12 @@ export function AuthenticatedHome({ onNavigate }: AuthenticatedHomeProps) {
       variants={containerVariants}
       initial="hidden"
       animate="visible"
-      className="max-w-6xl mx-auto space-y-6 pt-2 pb-28 sm:pb-32 px-4 sm:px-6"
+      className="signature-dashboard max-w-6xl mx-auto space-y-6 pt-2 pb-10"
     >
       {/* 1. PERSONALIZED CAMPUS HEADER */}
       <motion.div
         variants={itemVariants}
-        className="rounded-3xl border border-border/80 bg-gradient-to-r from-card via-card to-secondary/30 p-6 sm:p-8 relative overflow-hidden shadow-xs"
+        className="signature-dashboard-hero rounded-2xl border border-border p-5 sm:p-8 relative overflow-hidden"
       >
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 relative z-10">
           <div className="space-y-2 max-w-xl">
@@ -188,11 +156,11 @@ export function AuthenticatedHome({ onNavigate }: AuthenticatedHomeProps) {
             </div>
 
             {/* Personalized Headline */}
-            <h1 className="font-heading text-3xl sm:text-4xl font-extrabold tracking-tight text-foreground">
+            <h1 className="signature-section-title text-foreground">
               {greeting}, {displayName}!
             </h1>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Where are you heading today? Borrow peer wheels, carpool to save on fuel, or get essentials ferried across campus.
+              Choose how you want to move today.
             </p>
           </div>
 
@@ -325,7 +293,7 @@ export function AuthenticatedHome({ onNavigate }: AuthenticatedHomeProps) {
             whileHover={{ y: -3 }}
             whileTap={{ scale: 0.99 }}
             onClick={() => onNavigate("rent")}
-            className="group cursor-pointer rounded-3xl border border-border/80 bg-card p-6 flex flex-col justify-between hover:border-primary/50 transition-all shadow-xs relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="signature-service-card signature-service-rent group cursor-pointer rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col justify-between hover:border-primary/50 transition-all shadow-xs relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-ring"
             tabIndex={0}
             role="button"
             aria-label="Rent a vehicle from peers"
@@ -369,7 +337,7 @@ export function AuthenticatedHome({ onNavigate }: AuthenticatedHomeProps) {
             whileHover={{ y: -3 }}
             whileTap={{ scale: 0.99 }}
             onClick={() => onNavigate("ride")}
-            className="group cursor-pointer rounded-3xl border border-border/80 bg-card p-6 flex flex-col justify-between hover:border-primary/50 transition-all shadow-xs relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="signature-service-card signature-service-ride group cursor-pointer rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col justify-between hover:border-primary/50 transition-all shadow-xs relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-ring"
             tabIndex={0}
             role="button"
             aria-label="Share a ride carpool"
@@ -413,7 +381,7 @@ export function AuthenticatedHome({ onNavigate }: AuthenticatedHomeProps) {
             whileHover={{ y: -3 }}
             whileTap={{ scale: 0.99 }}
             onClick={() => onNavigate("carry")}
-            className="group cursor-pointer rounded-3xl border border-border/80 bg-card p-6 flex flex-col justify-between hover:border-primary/50 transition-all shadow-xs relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="signature-service-card signature-service-carry group cursor-pointer rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col justify-between hover:border-primary/50 transition-all shadow-xs relative overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-ring"
             tabIndex={0}
             role="button"
             aria-label="Carry and deliver campus items"
@@ -532,7 +500,7 @@ export function AuthenticatedHome({ onNavigate }: AuthenticatedHomeProps) {
             </div>
             <div>
               <div className="text-xs font-bold text-foreground">Campus Trust</div>
-              <div className="text-[11px] text-muted-foreground">5.0 ★ Standing</div>
+              <div className="text-[11px] text-muted-foreground">{isVerified ? "Verified student" : isPending ? "Review pending" : "Verification required"}</div>
             </div>
           </div>
           <ChevronRight className="size-4 text-muted-foreground shrink-0" />

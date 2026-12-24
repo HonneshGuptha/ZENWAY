@@ -227,7 +227,7 @@ function App() {
     return (
       <>
         <RouteGuard>
-          <div className="min-h-screen bg-background text-foreground flex flex-col font-sans transition-colors duration-200">
+          <div className="signature-auth-shell min-h-screen bg-background text-foreground flex flex-col font-sans transition-colors duration-200">
             <header className="w-full border-b border-border/60 bg-background/85 backdrop-blur-md sticky top-0 z-40">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
                 <button

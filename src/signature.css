@@ -1,0 +1,101 @@
+/* Signature: cinematic public hero + restrained lifestyle student workspace.
+   All theme settings, data and navigation continue to use the existing app. */
+.signature-display,
+.signature-section-title {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 400;
+  letter-spacing: -.045em;
+  line-height: 1.02;
+}
+.signature-display {
+  font-size: clamp(2.65rem, 6.1vw, 5.4rem);
+  color: #fff9ee;
+  margin: 0;
+}
+.signature-display em { color: #e0c8a3; font-weight: 400; }
+.signature-section-title { font-size: clamp(1.9rem, 3.2vw, 3.4rem); }
+.signature-hero {
+  isolation: isolate;
+  position: relative;
+  min-height: clamp(31rem, 76vh, 43rem);
+  overflow: hidden;
+  border-radius: 1.3rem;
+  background: #171a17;
+  color: #fff9ee;
+  display: flex;
+  align-items: flex-end;
+  border: 1px solid #45453e;
+}
+.signature-hero-image, .signature-hero-shade {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none;
+}
+.signature-hero-image { z-index: -2; object-fit: cover; object-position: 56% 54%; }
+.signature-hero-shade {
+  z-index: -1;
+  background: linear-gradient(90deg, rgba(12, 16, 14, .91) 0%, rgba(12, 16, 14, .62) 43%, rgba(12,16,14,.12) 85%),
+    linear-gradient(0deg, #101411 0%, rgba(16,20,17,.45) 42%, transparent 85%);
+}
+.signature-hero-content {
+  width: 100%; padding: clamp(1.25rem, 4.2vw, 3.6rem); display: flex; flex-direction: column; gap: 1.25rem;
+}
+.signature-hero-eyebrow { display:flex; align-items:center; gap:.5rem; font-size:.83rem; font-weight:600; color:#dce5db; }
+.signature-hero-description { color:#f0ece4; max-width:36rem; font-size:clamp(.94rem,1.35vw,1.1rem); line-height:1.7; }
+.signature-action-tray {
+  display:flex; align-items:center; gap:.6rem; flex-wrap:wrap;
+  border:1px solid rgba(255,255,255,.15); background:#131815e8; border-radius:.95rem; padding:.8rem; margin-top:.75rem;
+}
+.signature-action {
+  min-height: 46px; padding:.65rem 1.05rem; display:inline-flex; align-items:center; justify-content:center;
+  gap:.5rem; border-radius:.65rem; font-size:.86rem; font-weight:650; cursor:pointer; transition:filter .18s, transform .18s;
+}
+.signature-action:hover { filter:brightness(1.1); transform:translateY(-1px); }
+.signature-action:active { transform:translateY(1px); }
+.signature-action:focus-visible { outline:3px solid #fff9ee; outline-offset:3px; }
+.signature-rent { background:#a92f1a; color:#fff; }
+.signature-ride { background:#365e50; color:#fff; }
+.signature-carry { background:#e2ccac; color:#231d16; }
+.signature-join { margin-inline-start:auto; background:#f5ece1; color:#231d16; }
+.signature-dashboard-hero { background: var(--card); }
+.signature-service-card { border-top-width:4px; }
+.signature-service-rent { border-top-color:#b53e24; }
+.signature-service-ride { border-top-color:#4d806c; }
+.signature-service-carry { border-top-color:#b49870; }
+.signature-nav-label { font-size:.68rem; letter-spacing:.025em; }
+@media (max-width:639px) {
+  .signature-hero { min-height: 34rem; }
+  .signature-hero-image { object-position: 68% 50%; }
+  .signature-hero-shade { background:linear-gradient(0deg,#101411 0%,rgba(16,20,17,.94) 34%,rgba(16,20,17,.50) 76%,rgba(16,20,17,.22) 100%); }
+  .signature-action-tray { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:.55rem; gap:.5rem; }
+  .signature-action { font-size:.76rem; padding:.55rem .45rem; min-width:0; line-height:1.2; }
+  .signature-action svg { flex-shrink:0; }
+  .signature-join { margin:0; }
+  .signature-nav-item { flex-direction:column; gap:.2rem; padding:.35rem .45rem; min-width:49px; min-height:48px; }
+  .signature-nav-label { font-size:.60rem; }
+}
+@media (min-width:1024px) {
+  .signature-student-shell { display:grid; grid-template-columns:12rem minmax(0,1fr); grid-template-rows:auto 1fr; }
+  .signature-student-shell > header { grid-column:1 / -1; }
+  .signature-student-shell > .signature-main { grid-column:2; min-width:0; }
+  .signature-navigation {
+    left:0; top:4.25rem; bottom:0; transform:none; translate:none; width:12rem; max-width:none;
+    margin:0; padding:1.2rem .8rem; flex-direction:column; align-items:stretch; justify-content:flex-start;
+    border-radius:0; border-width:0 1px 0 0; background:var(--card); box-shadow:none; backdrop-filter:none;
+    z-index:30;
+  }
+  .signature-nav-item { width:100%; justify-content:flex-start; border-radius:.65rem; padding:.85rem .95rem; gap:.75rem; min-height:48px; }
+  .signature-nav-item > span:first-child { border-radius:.65rem; }
+  .signature-nav-label { font-size:.78rem; text-transform:none; }
+  .signature-main { padding-bottom:3rem !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .signature-action, .signature-service-card, .signature-nav-item { transition:none!important; transform:none!important; }
+}
+.signature-student-shell .signature-main h1,
+.signature-auth-shell main h1 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 400;
+  letter-spacing: -.035em;
+  line-height: 1.1;
+}
+.signature-auth-shell main { background: var(--background); }
