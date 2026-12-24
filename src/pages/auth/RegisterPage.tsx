@@ -249,12 +249,12 @@ export function RegisterPage() {
           >
             Sign In
           </button>
-          <button
-            type="button"
-            className="py-2.5 rounded-lg bg-card text-foreground shadow-xs text-center cursor-default font-bold"
+          <span
+            aria-current="page"
+            className="py-2.5 rounded-lg bg-card text-foreground shadow-xs text-center font-bold"
           >
             Create Account
-          </button>
+          </span>
         </div>
 
         {errorMessage && (
@@ -276,6 +276,8 @@ export function RegisterPage() {
                 <div className="relative">
                   <Input
                     id="reg-fullname"
+                    name="name"
+                    autoComplete="name"
                     type="text"
                     required
                     placeholder="Alex Morgan"
@@ -297,8 +299,9 @@ export function RegisterPage() {
                 <div className="relative">
                   <Input
                     id="reg-email"
+                    name="email"
                     type="email"
-                    autoComplete="email"
+                    autoComplete="username"
                     required
                     placeholder="alex.morgan@gmail.com"
                     value={email}
@@ -320,6 +323,7 @@ export function RegisterPage() {
                   <div className="relative">
                     <Input
                       id="reg-password"
+                      name="password"
                       type={showPassword ? "text" : "password"}
                       autoComplete="new-password"
                       required
@@ -351,6 +355,7 @@ export function RegisterPage() {
                   <div className="relative">
                     <Input
                       id="reg-confirm-password"
+                      name="confirm-password"
                       type={showConfirmPassword ? "text" : "password"}
                       autoComplete="new-password"
                       required
