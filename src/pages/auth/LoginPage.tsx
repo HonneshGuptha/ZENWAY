@@ -226,12 +226,12 @@ export function LoginPage() {
 
         {/* Auth Mode Switcher */}
         <div className="grid grid-cols-2 p-1 rounded-xl bg-muted/60 border border-border/60 text-xs font-semibold">
-          <button
-            type="button"
-            className="py-2.5 rounded-lg bg-card text-foreground shadow-xs text-center cursor-default font-bold"
+          <span
+            aria-current="page"
+            className="py-2.5 rounded-lg bg-card text-foreground shadow-xs text-center font-bold"
           >
             Sign In
-          </button>
+          </span>
           <button
             type="button"
             onClick={() => navigate("/register")}
@@ -310,8 +310,9 @@ export function LoginPage() {
                 <div className="relative">
                   <Input
                     id="login-email"
+                    name="email"
                     type="email"
-                    autoComplete="email"
+                    autoComplete="username"
                     required
                     placeholder="student@example.com"
                     value={email}
@@ -324,19 +325,11 @@ export function LoginPage() {
               </div>
 
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="login-password">Password</Label>
-                  <button
-                    type="button"
-                    onClick={() => navigate("/forgot-password")}
-                    className="text-xs text-primary hover:underline cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-xs"
-                  >
-                    Forgot password?
-                  </button>
-                </div>
+                <Label htmlFor="login-password">Password</Label>
                 <div className="relative">
                   <Input
                     id="login-password"
+                    name="password"
                     type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
                     required
@@ -351,9 +344,19 @@ export function LoginPage() {
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-controls="login-password"
                     className="absolute right-1 top-1 size-8 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </button>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => navigate("/forgot-password")}
+                    className="text-xs text-primary hover:underline cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-xs"
+                  >
+                    Forgot password?
                   </button>
                 </div>
               </div>
