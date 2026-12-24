@@ -62,6 +62,7 @@ import { ContactHandoffCard } from "@/components/ContactHandoffCard"
 import { StatusBadge } from "@/components/ui/StatusBadge"
 import { EmptyState } from "@/components/ui/EmptyState"
 import {
+  getVehicleBookingBlocker,
   type EligibilityResult,
 } from "@/utils/renterEligibility"
 import { createRentalBookingWithEligibility } from "@/services/rentalBookingService"
@@ -965,6 +966,7 @@ export function RentPage() {
             <div className={`grid gap-5 ${filteredVehicles.length === 1 ? 'grid-cols-1 max-w-md' : filteredVehicles.length === 2 ? 'grid-cols-1 md:grid-cols-2 max-w-3xl' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'}`}>
               {filteredVehicles.map((vehicle) => {
                 const isOwner = user?.id === vehicle.owner_id
+                const vehicleBlocker = getVehicleBookingBlocker(vehicle)
                 return (
                   <Card key={vehicle.id} className="border-border/80 flex flex-col justify-between overflow-hidden shadow-xs hover:border-primary/40 transition-all">
                     {/* Vehicle Photo or Compact Styled Category Header */}
@@ -1053,10 +1055,16 @@ export function RentPage() {
                           <MapPin className="size-3.5 text-primary shrink-0" />
                           <span className="truncate">{vehicle.pickup_location}</span>
                         </div>
-                        <span className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-medium shrink-0 ml-1">
-                          <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                          Available
-                        </span>
+                        {vehicleBlocker ? (
+                          <span className="text-[10px] font-medium text-amber-700 dark:text-amber-300 ml-1 text-right">
+                            Booking unavailable
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-medium shrink-0 ml-1">
+                            <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                            Available
+                          </span>
+                        )}
                       </div>
 
                       {/* Owner Info & Profile Link */}
@@ -1092,7 +1100,12 @@ export function RentPage() {
                     </CardContent>
 
                     <CardFooter className="p-4 pt-2 border-t border-border/60">
-                      {isOwner ? (
+                      {vehicleBlocker ? (
+                        <p className="text-xs text-muted-foreground leading-relaxed w-full">
+                          {isOwner && <span className="font-medium block text-foreground">Your vehicle listing</span>}
+                          {vehicleBlocker.message}
+                        </p>
+                      ) : isOwner ? (
                         <span className="text-xs text-muted-foreground italic w-full text-center py-1">
                           Your vehicle listing
                         </span>
@@ -1127,7 +1140,12 @@ export function RentPage() {
               <p className="text-sm text-muted-foreground">Relist a vehicle when you are ready to take new requests.</p>
               {ownedVehicles.filter((vehicle) => vehicle.status === "paused").map((vehicle) => (
                 <div key={vehicle.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
-                  <span className="text-sm font-medium">{vehicle.title}</span>
+                  <div className="min-w-0">
+                    <span className="text-sm font-medium">{vehicle.title}</span>
+                    {ownedVehicles.some(other => other.id !== vehicle.id && other.title === vehicle.title) && (
+                      <p className="text-xs text-muted-foreground font-mono">Listing ID: {vehicle.id.slice(0, 8)}</p>
+                    )}
+                  </div>
                   <Button
                     type="button"
                     size="sm"

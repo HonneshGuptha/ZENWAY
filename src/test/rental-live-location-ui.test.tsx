@@ -69,6 +69,24 @@ describe("Live location role and visibility UI", () => {
     expect(container.textContent).not.toContain("13.01234")
   })
 
+  it("does not allocate a location timer for an expired accepted booking", async () => {
+    const expired = { ...booking, start_time: new Date(now - 90_000).toISOString(), end_time: new Date(now - 1_000).toISOString() }
+    await act(async () => root.render(<RentalLiveLocation booking={expired} role="renter" userId="renter" />))
+    expect(container.textContent).toBe("")
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("opens and closes controls at exact scheduled boundaries without a per-second timer", async () => {
+    const scheduled = { ...booking, start_time: new Date(now + 3_000).toISOString(), end_time: new Date(now + 6_000).toISOString() }
+    await act(async () => root.render(<RentalLiveLocation booking={scheduled} role="renter" userId="renter" />))
+    expect(button("Start sharing")).toBeUndefined()
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
+    expect(button("Start sharing")).toBeDefined()
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
+    expect(button("Start sharing")).toBeUndefined()
+    expect(rpc).not.toHaveBeenCalled()
+  })
+
   it("does not auto-start renter GPS and removes controls after either party confirms", async () => {
     await act(async () => root.render(<RentalLiveLocation booking={booking} role="renter" userId="renter" />))
     expect(button("Start sharing location")).toBeDefined()

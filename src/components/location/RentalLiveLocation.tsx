@@ -15,14 +15,27 @@ export function RentalLiveLocation({ booking, role, userId }: {
 }) {
   const [clock, setClock] = React.useState(Date.now)
   React.useEffect(() => {
-    const refresh = () => setClock(Date.now())
-    const timer = window.setInterval(refresh, 1000)
+    if (!["accepted", "active"].includes(booking.status) || booking.renter_confirmed_at || booking.owner_confirmed_at) return
+    const start = Date.parse(booking.start_time)
+    const end = Date.parse(booking.end_time)
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return
+    let timer: number | undefined
+    const refresh = () => {
+      window.clearTimeout(timer)
+      const now = Date.now()
+      setClock(now)
+      const boundary = now < start ? start : end
+      // Historical rentals require no clock. Future and active rentals wake at
+      // the next boundary (or once per minute for system-clock adjustments).
+      if (now < end) timer = window.setTimeout(refresh, Math.min(boundary - now, 60_000))
+    }
+    refresh()
     document.addEventListener("visibilitychange", refresh)
     return () => {
-      window.clearInterval(timer)
+      window.clearTimeout(timer)
       document.removeEventListener("visibilitychange", refresh)
     }
-  }, [])
+  }, [booking.status, booking.start_time, booking.end_time, booking.renter_confirmed_at, booking.owner_confirmed_at])
   if (!isRentalLocationEligible(booking, clock)) return null
   const key = `${userId}:${booking.id}:${role}`
   return role === "renter"
