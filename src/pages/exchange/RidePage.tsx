@@ -1298,6 +1298,7 @@ export function RidePage() {
                           {req.pickup_note && <p className="italic text-muted-foreground text-[11px]">"{req.pickup_note}"</p>}
                           {(req.status === "accepted" || evalState.isFullyCompleted) && (
                             <ContactHandoffCard
+                              viewerId={isVerified ? userId : undefined}
                               service="ride"
                               requestId={req.id}
                               fallbackName={req.passenger?.full_name}
@@ -1481,6 +1482,7 @@ export function RidePage() {
                       <p>Cost contribution: <span className="font-semibold text-foreground">?{bookedAmount}</span></p>
                       {(req.status === "accepted" || evalState.isFullyCompleted) && (
                         <ContactHandoffCard
+                          viewerId={isVerified ? userId : undefined}
                           service="ride"
                           requestId={req.id}
                           fallbackName={req.ride?.driver?.full_name}

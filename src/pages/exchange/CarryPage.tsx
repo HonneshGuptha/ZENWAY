@@ -976,6 +976,7 @@ export function CarryPage() {
                       )}
                       {(req.status === "accepted" || req.status === "in_transit" || req.status === "delivered") && (
                         <ContactHandoffCard
+                          viewerId={isVerified ? userId : undefined}
                           service="carry"
                           requestId={req.id}
                         />
@@ -1192,6 +1193,7 @@ export function CarryPage() {
                       )}
                       {offer.status === "accepted" && (
                         <ContactHandoffCard
+                          viewerId={isVerified ? userId : undefined}
                           service="carry"
                           requestId={offer.request_id}
                         />

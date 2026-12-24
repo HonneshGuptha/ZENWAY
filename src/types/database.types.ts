@@ -1399,6 +1399,10 @@ export type Database = {
         Args: { p_booking_id: string; p_share_token: string }
         Returns: boolean
       }
+      get_accepted_contact: {
+        Args: { p_service: string; p_request_id: string }
+        Returns: { full_name: string | null; phone: string | null; email: string | null }[]
+      }
       get_rental_location: {
         Args: { p_booking_id: string }
         Returns: {

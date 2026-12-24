@@ -15,7 +15,7 @@ Initial integrated GitHub commit `3923409e3372b094c2599e5251cbea3d8f079bbb` (dra
 | Browser geolocation permission | Browser returned denied even with owner authorization for this staging test; correct denial message, no location published |
 | Renter confirms return first | Both location controls removed immediately after synchronization |
 | Owner confirms return | Both sessions completed; DB recorded both confirmations, payment pending, vehicle paused, zero location rows |
-| Cleanup | New synthetic booking, new listing, related notifications and location rows verified absent. Pre-existing test bicycle was left paused by completion; attempted privileged direct restore was rejected by the normal protection trigger, no bypass attempted. Restore through legitimate owner Relist only after uniquely identifying the listing. No real payment performed. |
+| Cleanup | New synthetic booking, new listing, related notifications and location rows verified absent. Pre-existing test bicycle was restored through the authenticated owner Relist UI after the duplicate-title ID fix. Read-only staging DB check confirmed the exact fixture available and the other identical-title fixture still paused. No security bypass attempted. No real payment performed. |
 
 Actual successful browser GPS capture, owner live coordinates/map, stop/expiry and physical mobile QA remain OPEN. The isolated local SQL contract harness and automated UI/session tests cover simulated successful fixes, permissions, role gates, token lifecycle and stale data, but are not a substitute for real device/browser verification.
 
@@ -25,4 +25,4 @@ Actual successful browser GPS capture, owner live coordinates/map, stop/expiry a
 - Duplicate paused listing titles show a short listing ID, permitting an owner to identify the correct fixture before Relist.
 - Location control scheduling wakes at the start/end boundary (with bounded minute checks), rather than scheduling a one-second interval on each historical accepted booking. Owner location panel retains its existing visibility expiry and polling behavior.
 
-Run `npm run verify` and repeat targeted staging card/Relist UI verification after this update. No production promotion, migration or merge without owner approval.
+Follow-up commit `0a2303d827314ee2e6785e3c6acdf2bc61fd3a9f`: 375/375 tests, 64 migrations, 0 lint errors, TypeScript and build pass. Its immutable Vercel preview was READY and the compiled entry contained only the staging backend. Authenticated renter verified blocked and approved listing cards and all four lazy exchange routes. Owner verified duplicate IDs and correctly relisted only the original fixture; storage/booking/contact cleanup verified. No production promotion, migration or merge without owner approval.

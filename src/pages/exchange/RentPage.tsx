@@ -1210,6 +1210,7 @@ export function RentPage() {
                       <p className="font-semibold text-foreground">Total: ₹{bookedAmount}</p>
                       {(req.status === "accepted" || req.status === "active" || evalState.isFullyCompleted) && (
                         <ContactHandoffCard
+                          viewerId={isVerified ? userId : undefined}
                           service="rental"
                           requestId={req.id}
                           fallbackName={req.renter?.full_name}
@@ -1381,6 +1382,7 @@ export function RentPage() {
                       <p className="font-semibold text-foreground">Estimated Amount: ₹{bookedAmount}</p>
                       {(req.status === "accepted" || req.status === "active" || evalState.isFullyCompleted) && (
                         <ContactHandoffCard
+                          viewerId={isVerified ? userId : undefined}
                           service="rental"
                           requestId={req.id}
                           fallbackName={req.vehicle?.owner?.full_name}
