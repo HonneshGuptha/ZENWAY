@@ -15,7 +15,7 @@ export function AppShell({
   currentTab: controlledTab,
   onTabChange: setControlledTab,
 }: AppShellProps) {
-  const { user } = useAuth()
+  const { user, isVerified } = useAuth()
   const [internalTab, setInternalTab] = React.useState<NavTab>("home")
   const currentTab = controlledTab ?? internalTab
 
@@ -39,7 +39,7 @@ export function AppShell({
 
       {/* Post-Login Centered Floating Bottom Glass Dock (Desktop & Mobile) */}
       {user && (
-        <BottomDock currentTab={currentTab} onTabChange={handleTabChange} />
+        <BottomDock currentTab={currentTab} onTabChange={handleTabChange} canPrefetch={isVerified} />
       )}
 
       {/* Guest Mobile Bottom Navigation */}
