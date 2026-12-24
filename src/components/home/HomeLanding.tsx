@@ -529,10 +529,10 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
             </div>
             <div className="space-y-2">
               <h3 className="font-heading text-lg font-bold text-foreground">
-                Automated Email Approval
+                Review and Confirm
               </h3>
               <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                The listing owner receives an automated notification email via database webhook to approve or decline the exchange immediately.
+                The listing owner receives an in-app request and can review, approve or decline the exchange in ZENWAY.
               </p>
             </div>
             <div className="pt-2 flex items-center gap-2 text-xs text-muted-foreground font-medium border-t border-border/50">
