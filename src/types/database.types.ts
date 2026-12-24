@@ -1383,6 +1383,33 @@ export type Database = {
       }
       accept_carry_offer: { Args: { p_offer_id: string }; Returns: undefined }
       claim_student_walkthrough: { Args: never; Returns: boolean }
+      publish_rental_location: {
+        Args: {
+          p_booking_id: string
+          p_share_token: string
+          p_start: boolean
+          p_latitude: number
+          p_longitude: number
+          p_accuracy: number
+          p_captured_at: string
+        }
+        Returns: boolean
+      }
+      stop_rental_location: {
+        Args: { p_booking_id: string; p_share_token: string }
+        Returns: boolean
+      }
+      get_rental_location: {
+        Args: { p_booking_id: string }
+        Returns: {
+          latitude: number
+          longitude: number
+          accuracy: number
+          captured_at: string
+          updated_at: string
+          visible_until: string
+        }[]
+      }
       accept_rental_request: {
         Args: { p_request_id: string }
         Returns: undefined

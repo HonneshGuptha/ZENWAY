@@ -13,6 +13,7 @@ import { MascotNotificationToast } from "@/components/notifications/MascotNotifi
 import { useAuth } from "@/context/AuthContext"
 import { useRouter } from "@/context/RouterContext"
 import { pageTransitionVariants } from "@/lib/motion"
+import { loadRentPage, loadRidePage, loadCarryPage, loadActivityPage, loadStudentProfilePage } from "@/lib/studentRouteModules"
 
 // Lazy-loaded auth, onboarding and profile pages
 const LoginPage = React.lazy(() => import("@/pages/auth/LoginPage").then(m => ({ default: m.LoginPage })))
@@ -21,13 +22,13 @@ const ForgotPasswordPage = React.lazy(() => import("@/pages/auth/ForgotPasswordP
 const AuthCallbackPage = React.lazy(() => import("@/pages/auth/AuthCallbackPage").then(m => ({ default: m.AuthCallbackPage })))
 const VerifyStudentPage = React.lazy(() => import("@/pages/onboarding/VerifyStudentPage").then(m => ({ default: m.VerifyStudentPage })))
 const VerificationStatusPage = React.lazy(() => import("@/pages/onboarding/VerificationStatusPage").then(m => ({ default: m.VerificationStatusPage })))
-const StudentProfilePage = React.lazy(() => import("@/pages/profile/StudentProfilePage").then(m => ({ default: m.StudentProfilePage })))
+const StudentProfilePage = React.lazy(loadStudentProfilePage)
 
-// Eagerly imported core exchange tab pages to eliminate route-switch lag when jumping to middle/third navbar tabs
-import { RentPage } from "@/pages/exchange/RentPage"
-import { RidePage } from "@/pages/exchange/RidePage"
-import { CarryPage } from "@/pages/exchange/CarryPage"
-import { ActivityPage } from "@/pages/activity/ActivityPage"
+// Exchange routes are loaded on demand; the verified student dock prefetches on navigation intent.
+const RentPage = React.lazy(loadRentPage)
+const RidePage = React.lazy(loadRidePage)
+const CarryPage = React.lazy(loadCarryPage)
+const ActivityPage = React.lazy(loadActivityPage)
 const ReceiptPage = React.lazy(() => import("@/pages/activity/ReceiptPage").then(m => ({ default: m.ReceiptPage })))
 
 // Support and Legal pages

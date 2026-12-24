@@ -45,6 +45,7 @@ import { calculateRentalPricing } from "../../utils/rentalPricing"
 import { formatReadableDateTime } from "@/utils/formatters"
 import { pageTransitionVariants } from "@/lib/motion"
 import { LocationPickerModal } from "@/components/location/LocationPickerModal"
+import { RentalLiveLocation } from "@/components/location/RentalLiveLocation"
 import { StudentPublicProfileModal } from "@/components/profile/StudentPublicProfileModal"
 import { useProfileGuard } from "@/hooks/useProfileGuard"
 import { ProfileCompletionModal } from "@/components/profile/ProfileCompletionModal"
@@ -1196,6 +1197,9 @@ export function RentPage() {
                           fallbackName={req.renter?.full_name}
                         />
                       )}
+                      {isVerified && userId === req.owner_id && (req.status === "accepted" || req.status === "active") && (
+                        <RentalLiveLocation booking={req} role="owner" userId={userId} />
+                      )}
                       {evalState.helperText && (
                         <div className="text-[11px] text-muted-foreground font-medium pt-1">
                           {evalState.helperText}
@@ -1363,6 +1367,9 @@ export function RentPage() {
                           requestId={req.id}
                           fallbackName={req.vehicle?.owner?.full_name}
                         />
+                      )}
+                      {isVerified && userId === req.renter_id && (req.status === "accepted" || req.status === "active") && (
+                        <RentalLiveLocation booking={req} role="renter" userId={userId} />
                       )}
                       {evalState.helperText && (
                         <div className="text-[11px] text-muted-foreground font-medium pt-1">
