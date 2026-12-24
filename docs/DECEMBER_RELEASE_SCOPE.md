@@ -18,3 +18,5 @@ Release branch: `release/december-integration`. Draft PR #14 incorporates the ea
 | Release safety | Staging-only schema changes registered; Vercel preview intended to target staging; hosted guard rejects mismatch; final exact compiled URL check | Production release is NO-GO until real-device QA, necessary authorized admin/staging verification and owner approval. No merge, promotion, production migration or payment initiated |
 
 Reuse prior evidence where the code and deployed behavior have not changed. Test changed boundaries and one consolidated regression suite; do not invent defects, duplicate previous QA fixtures or redevelop completed functionality.
+
+Teacher-note handover reminder: now presented in licence-required booking preparation and future/active participant handoff cards, using the existing category engine; exempt bicycle and verified low-speed scooter remain exempt, unresolved legacy classification prompts support. Advisory only; not a new server approval, no licence data transmitted, no change to booked amount or service lifecycle. Local three-case component regression plus authenticated staging browse/manage query smoke required.

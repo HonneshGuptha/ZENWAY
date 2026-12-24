@@ -61,6 +61,7 @@
 .signature-service-rent { border-top-color:#b53e24; }
 .signature-service-ride { border-top-color:#4d806c; }
 .signature-service-carry { border-top-color:#b49870; }
+.signature-navigation { left:50%; translate:-50% 0; }
 .signature-nav-label { font-size:.68rem; letter-spacing:.025em; }
 @media (max-width:639px) {
   .signature-hero { min-height: 34rem; }
@@ -78,7 +79,7 @@
   .signature-student-shell > header { grid-column:1 / -1; }
   .signature-student-shell > .signature-main { grid-column:2; min-width:0; }
   .signature-navigation {
-    left:0; top:4.25rem; bottom:0; transform:none; translate:none; width:12rem; max-width:none;
+    left:0; top:4.5625rem; bottom:0; transform:none; translate:0 0; width:12rem; max-width:none;
     margin:0; padding:1.2rem .8rem; flex-direction:column; align-items:stretch; justify-content:flex-start;
     border-radius:0; border-width:0 1px 0 0; background:var(--card); box-shadow:none; backdrop-filter:none;
     z-index:30;

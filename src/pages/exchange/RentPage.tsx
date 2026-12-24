@@ -46,6 +46,7 @@ import { formatReadableDateTime } from "@/utils/formatters"
 import { pageTransitionVariants } from "@/lib/motion"
 import { LocationPickerModal } from "@/components/location/LocationPickerModal"
 import { RentalLiveLocation } from "@/components/location/RentalLiveLocation"
+import { RentalLicenceHandoff } from "@/components/exchange/RentalLicenceHandoff"
 import { StudentPublicProfileModal } from "@/components/profile/StudentPublicProfileModal"
 import { useProfileGuard } from "@/hooks/useProfileGuard"
 import { ProfileCompletionModal } from "@/components/profile/ProfileCompletionModal"
@@ -119,7 +120,10 @@ interface RentalRequestItem {
   created_at: string
   vehicle?: {
     title: string
-    type: string
+    type: VehicleType
+    ev_speed_class?: string | null
+    ev_exemption_verified?: boolean | null
+    transmission_type?: string | null
     hourly_rate: number | null
     pickup_location: string
     owner_id?: string
@@ -141,6 +145,7 @@ export function RentPage() {
   const { navigate } = useRouter()
 
   const [activeTab, setActiveTab] = React.useState<"browse" | "manage">("browse")
+  const [bookingClock, setBookingClock] = React.useState(Date.now)
   const [vehicles, setVehicles] = React.useState<VehicleWithDetails[]>([])
   const [ownedVehicles, setOwnedVehicles] = React.useState<Pick<VehicleWithDetails, "id" | "title" | "status">[]>([])
   const [incomingRequests, setIncomingRequests] = React.useState<RentalRequestItem[]>([])
@@ -310,13 +315,14 @@ export function RentPage() {
           .select(`
             id, vehicle_id, renter_id, owner_id, start_time, end_time, total_price, deposit_amount,
             status, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at, updated_at,
-            vehicle:vehicles(title, type, hourly_rate, pickup_location, owner_id, owner:public_profiles!vehicles_owner_id_fkey(full_name, upi_id)),
+            vehicle:vehicles(title, type, ev_speed_class, ev_exemption_verified, transmission_type, hourly_rate, pickup_location, owner_id, owner:public_profiles!vehicles_owner_id_fkey(full_name, upi_id)),
             renter:public_profiles!rental_requests_renter_id_fkey(full_name, university_name, upi_id)
           `)
           .eq("renter_id", user.id)
           .order("created_at", { ascending: false }),
       ])
 
+      setBookingClock(Date.now())
       setMySentRequests(deduplicateById((sentDataRes.data || []) as any))
 
       if (myVehiclesRes.error) throw myVehiclesRes.error
@@ -329,7 +335,7 @@ export function RentPage() {
           .select(`
             id, vehicle_id, renter_id, owner_id, start_time, end_time, total_price, deposit_amount,
             status, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at, updated_at,
-            vehicle:vehicles(title, type, hourly_rate, pickup_location, owner_id, owner:public_profiles!vehicles_owner_id_fkey(full_name, upi_id)),
+            vehicle:vehicles(title, type, ev_speed_class, ev_exemption_verified, transmission_type, hourly_rate, pickup_location, owner_id, owner:public_profiles!vehicles_owner_id_fkey(full_name, upi_id)),
             renter:public_profiles!rental_requests_renter_id_fkey(full_name, university_name, upi_id)
           `)
           .in("vehicle_id", myVehicleIds)
@@ -1208,6 +1214,10 @@ export function RentPage() {
                         <span>{formatReadableDateTime(req.start_time)} → {formatReadableDateTime(req.end_time)}</span>
                       </div>
                       <p className="font-semibold text-foreground">Total: ₹{bookedAmount}</p>
+                      {isVerified && userId === req.owner_id && (req.status === "pending" || req.status === "accepted" || req.status === "active") &&
+                        !req.renter_confirmed_at && !req.owner_confirmed_at && Date.parse(req.end_time) > bookingClock && (
+                        <RentalLicenceHandoff vehicle={req.vehicle} role="owner" />
+                      )}
                       {(req.status === "accepted" || req.status === "active" || evalState.isFullyCompleted) && (
                         <ContactHandoffCard
                           viewerId={isVerified ? userId : undefined}
@@ -1380,6 +1390,10 @@ export function RentPage() {
                         <span>{formatReadableDateTime(req.start_time)} → {formatReadableDateTime(req.end_time)}</span>
                       </div>
                       <p className="font-semibold text-foreground">Estimated Amount: ₹{bookedAmount}</p>
+                      {isVerified && userId === req.renter_id && (req.status === "accepted" || req.status === "active") &&
+                        !req.renter_confirmed_at && !req.owner_confirmed_at && Date.parse(req.end_time) > bookingClock && (
+                        <RentalLicenceHandoff vehicle={req.vehicle} role="renter" />
+                      )}
                       {(req.status === "accepted" || req.status === "active" || evalState.isFullyCompleted) && (
                         <ContactHandoffCard
                           viewerId={isVerified ? userId : undefined}
@@ -1753,6 +1767,8 @@ export function RentPage() {
                   : `${bookingVehicle?.daily_rate}/day (₹${bookingEstimate.effectiveHourlyRate}/hr)`}
               </p>
             </div>
+
+            {!!bookingVehicle && !getVehicleBookingBlocker(bookingVehicle) && <RentalLicenceHandoff vehicle={bookingVehicle} role="renter" />}
 
             {bookingEligibilityError && (
               <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-destructive text-xs space-y-2">

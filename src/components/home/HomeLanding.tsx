@@ -389,10 +389,10 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
 
               <div className="space-y-2">
                 <h3 className="font-heading text-2xl font-extrabold text-foreground">
-                  Anti-Scraping Contact Protection
+                  Verified Contact Access
                 </h3>
                 <p className="text-sm text-muted-foreground leading-relaxed">
-                  Student phone numbers and WhatsApp links remain confidential and protected by backend privacy controls until an exchange request is formally accepted by the owner. No scrapers, no spam, and zero public data leaks.
+                  Phone numbers are not shown on public listings. Authorized participants can request verified contact details after acceptance, subject to current standing and booking status.
                 </p>
               </div>
 
@@ -400,9 +400,9 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
                 <div className="p-3 rounded-xl bg-background/60 border border-border/60 space-y-1">
                   <span className="font-semibold text-foreground flex items-center gap-1.5">
                     <Send className="size-3 text-emerald-600 dark:text-emerald-400" />
-                    Instant Email Alerts
+                    In-app Updates
                   </span>
-                  <p className="text-[11px] text-muted-foreground">Automated database email notifications trigger immediately.</p>
+                  <p className="text-[11px] text-muted-foreground">Booking and exchange updates appear in your ZENWAY notifications.</p>
                 </div>
                 <div className="p-3 rounded-xl bg-background/60 border border-border/60 space-y-1">
                   <span className="font-semibold text-foreground flex items-center gap-1.5">
@@ -537,7 +537,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
             </div>
             <div className="pt-2 flex items-center gap-2 text-xs text-muted-foreground font-medium border-t border-border/50">
               <Send className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Instant Email Alerts</span>
+              <span>In-app Updates</span>
             </div>
           </motion.div>
 
@@ -919,7 +919,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
             <span className="font-mono text-muted-foreground/60">•</span>
             <span className="font-mono text-[10px]">Verified &amp; Student-Protected</span>
             <span className="font-mono text-muted-foreground/60">•</span>
-            <span className="font-mono text-[10px]">Instant Email Alerts</span>
+            <span className="font-mono text-[10px]">In-app Updates</span>
           </div>
         </div>
       </footer>

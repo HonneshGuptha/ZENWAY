@@ -12,3 +12,8 @@ Dashboard pending-request queries preserve original filters but execute independ
 
 ## Targeted tests
 Signature navigation/real route actions, dashboard account isolation and parallel lookup, hosted environment boundaries, email draft construction; prior contact/location/booking/payment/regression evidence retained. Final consolidated verify and actual staging smoke documented separately.
+
+## Live staging smoke and visual follow-up
+Exact commit `cd040d1e1e645574a68d11c7892e828d8f29730d` was READY; compiled bundle had staging URL only. 392/392 tests, 43 files, 66 migrations, 0 lint errors/209 warnings, TypeScript and build passed. Public hero rendered and Join Campus opened real registration. Existing verified renter restored, Carry/Rent/Ride and Activity loaded, peer names still embedded, both available and blocked rental cards present, own profile loaded and prior settled rental receipt displayed Payment complete / Paid Receipt / Settled, without initiating payment. No new test fixtures. Dashboard displayed actual one pending rental, not demo data. Visual measured a desktop rail at x=-96px instead of x=0 (Tailwind translate utility conflicted); removed conflicting utility and made explicit responsive positioning. Also removed the old zero-leak security claim and instant-email exchange copy to match existing in-app notification policy. Targeted verification required on this visual/copy follow-up.
+
+Follow-up local verification: 83/83 targeted RENT tests across five files (including three licence-handover cases), targeted ESLint 0 errors (13 existing warnings), and TypeScript/Vite build passed. Exact deployment verification is recorded in draft PR #14.
