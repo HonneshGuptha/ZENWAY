@@ -3,7 +3,7 @@ import L from "leaflet"
 import type { VisibleRentalLocation } from "@/services/rentalLocationService"
 
 /** Map instance remains stable; latest position replaces the marker, never draws a trail. */
-export function RentalLiveMap({ fix }: { fix: VisibleRentalLocation }) {
+export function RentalLiveMap({ fix, label = "Latest shared rental position map" }: { fix: VisibleRentalLocation; label?: string }) {
   const element = React.useRef<HTMLDivElement>(null)
   const map = React.useRef<L.Map | null>(null)
   const marker = React.useRef<L.CircleMarker | null>(null)
@@ -41,5 +41,5 @@ export function RentalLiveMap({ fix }: { fix: VisibleRentalLocation }) {
     }
   }, [fix.latitude, fix.longitude, fix.accuracy])
 
-  return <div ref={element} role="region" aria-label="Latest shared rental position map" className="h-52 w-full rounded-lg border border-border overflow-hidden z-0" />
+  return <div ref={element} role="region" aria-label={label} className="h-52 w-full rounded-lg border border-border overflow-hidden z-0" />
 }

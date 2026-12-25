@@ -69,6 +69,7 @@ import {
   getPendingPaymentIntent,
   savePendingPaymentIntent,
 } from "@/utils/paymentResume"
+import { RidePickupPanel } from "@/components/location/RidePickupPanel"
 import { ContactHandoffCard } from "@/components/ContactHandoffCard"
 import { StatusBadge } from "@/components/ui/StatusBadge"
 import { ServiceWorkspaceHeader, ServiceWorkspaceLink } from "@/components/exchange/ServiceWorkspace"
@@ -909,6 +910,9 @@ export function RidePage() {
       </div>}
 
       {/* Tab Controls & Direction Filter */}
+      {focusedBookingId && focused?.status === "accepted" && !focused.driver_confirmed_at && !focused.passenger_confirmed_at && isVerified && userId && (
+        <RidePickupPanel key={`${userId}:${focusedBookingId}`} bookingId={focusedBookingId} userId={userId} />
+      )}
       {!focusedBookingId && <div className="space-y-3">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div className="grid grid-cols-3 gap-1 bg-muted/60 p-1 rounded-xl w-full sm:w-auto">

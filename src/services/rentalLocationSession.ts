@@ -10,6 +10,8 @@ interface SessionOptions {
   createToken: () => string
   onState: (state: LocationShareState, message: string) => void
   delayMs?: number
+  serviceLabel?: string
+  recipientLabel?: string
 }
 
 /** A single explicit share session. Stop is serialized behind any in-flight publish. */
@@ -51,7 +53,7 @@ export function createRentalLocationSession(options: SessionOptions) {
 
   async function tick(id: number, activeToken: string, first: boolean) {
     if (id !== generation || disposed) return
-    if (!options.canShare()) { void stop("Sharing paused because this rental is no longer available or the page is hidden."); return }
+    if (!options.canShare()) { void stop(`Sharing paused because this ${options.serviceLabel ?? "rental"} is no longer available or the page is hidden.`); return }
     try {
       const fix = await options.capture()
       if (id !== generation || disposed) return
@@ -63,8 +65,8 @@ export function createRentalLocationSession(options: SessionOptions) {
         if (publishPending === pending) publishPending = null
       }
       if (id !== generation || disposed) return
-      if (!accepted) { void stop("Location sharing was not accepted. Check the rental status and try again."); return }
-      state("sharing", "Sharing with your booking owner only.")
+      if (!accepted) { void stop(`Location sharing was not accepted. Check the ${options.serviceLabel ?? "rental"} status and try again.`); return }
+      state("sharing", `Sharing with your ${options.recipientLabel ?? "booking owner"} only.`)
       timer = setTimeout(() => { void tick(id, activeToken, false) }, options.delayMs ?? 20_000)
     } catch (error) {
       if (id !== generation || disposed) return
