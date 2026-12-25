@@ -31,13 +31,14 @@ it.each(["driver", "passenger"] as const)("shares opt-in for %s and shuts both c
   mock.get.mockImplementation(async (_id, open) => ({...state,peer_location:open && state.can_share ? fix : null}))
   const el = document.createElement("div"); document.body.append(el)
   const root = createRoot(el)
+  const onStarted = vi.fn()
   const click = async (label: string) => {
     const button = Array.from(el.querySelectorAll("button")).find(b => b.textContent === label)
     expect(button,label).toBeTruthy()
     await act(async () => button!.click())
   }
   try {
-    await act(async () => root.render(<RidePickupPanel bookingId="test" userId={role}/>))
+    await act(async () => root.render(<RidePickupPanel bookingId="test" userId={role} onStarted={onStarted}/>))
     expect(mock.get).toHaveBeenCalledWith("test",false)
     expect(el.textContent).not.toContain("13.02000")
     await click("Start sharing location")
@@ -54,6 +55,9 @@ it.each(["driver", "passenger"] as const)("shares opt-in for %s and shuts both c
     await click("Confirm pickup — we have met")
     expect(mock.confirm).toHaveBeenCalledWith("test")
     expect(el.textContent).toContain("Pickup confirmed by both students")
+    expect(onStarted).toHaveBeenCalledTimes(1)
+    await act(async () => {await mock.refresh?.()})
+    expect(onStarted).toHaveBeenCalledTimes(1)
     expect(el.textContent).not.toContain("Confirm pickup — we have met")
   } finally { act(() => root.unmount()); el.remove() }
 })

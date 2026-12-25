@@ -63,3 +63,10 @@ describe("service workspace lifecycle", () => {
     }
   })
 })
+
+it("keeps a verified ride pickup in service until its own booking completes", () => {
+  expect(serviceStage({status:"accepted",started:false,amount:50})).toBe("confirmed")
+  expect(serviceStage({status:"accepted",started:true,amount:50})).toBe("in_service")
+  expect(serviceStage({status:"completed",started:true,amount:50,paymentStatus:"pending"})).toBe("payment")
+  expect(serviceStage({status:"completed",started:true,amount:50,paymentStatus:"settled"})).toBe("closed")
+})

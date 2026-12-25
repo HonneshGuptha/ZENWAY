@@ -5,10 +5,11 @@ export interface ServiceLifecycle {
   status?: string | null
   paymentStatus?: string | null
   amount?: number | null
+  started?: boolean
 }
 
 /** Physical completion is NOT financial closure. Unknown amounts fail closed. */
-export function serviceStage({ status, paymentStatus, amount }: ServiceLifecycle): ServiceStage {
+export function serviceStage({ status, paymentStatus, amount, started }: ServiceLifecycle): ServiceStage {
   if (paymentStatus === "disputed") return "payment"
   if (status === "cancelled" || status === "rejected") return "closed"
   if (status === "completed" || status === "delivered") {
@@ -16,7 +17,7 @@ export function serviceStage({ status, paymentStatus, amount }: ServiceLifecycle
       ? "closed" : "payment"
   }
   if (status === "active" || status === "in_transit" || status === "in_progress") return "in_service"
-  if (status === "accepted") return "confirmed"
+  if (status === "accepted") return started ? "in_service" : "confirmed"
   return "requested"
 }
 

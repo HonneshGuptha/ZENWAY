@@ -9,7 +9,7 @@ import { getRidePickup, confirmRidePickup, publishRidePickup, stopRidePickup, ty
 const PickupMap = React.lazy(() => import("@/components/location/RentalLiveMap").then(m => ({ default: m.RentalLiveMap })))
 
 /** Mount only in an accepted, dedicated booking workspace; key by booking and session. */
-export function RidePickupPanel({ bookingId, userId }: { bookingId: string; userId: string }) {
+export function RidePickupPanel({ bookingId, userId, onStarted }: { bookingId: string; userId: string; onStarted?: () => void | Promise<void> }) {
   const [state, setState] = React.useState<RidePickupState | null>(null)
   const [showLocation, setShowLocation] = React.useState(false)
   const [mapOpen, setMapOpen] = React.useState(false)
@@ -17,6 +17,7 @@ export function RidePickupPanel({ bookingId, userId }: { bookingId: string; user
   const [busy, setBusy] = React.useState(false)
   const [privacyClosed, setPrivacyClosed] = React.useState(false)
   const busyRef = React.useRef(false)
+  const startedReported = React.useRef(false)
   const [clock, setClock] = React.useState(Date.now)
   const refreshRef = React.useRef<() => Promise<void>>(async () => {})
   const refresh = React.useCallback(() => refreshRef.current(), [])
@@ -37,6 +38,10 @@ export function RidePickupPanel({ bookingId, userId }: { bookingId: string; user
         if (!alive || request !== generation || document.hidden) return
         if (next?.driver_confirmed_at || next?.passenger_confirmed_at) setPrivacyClosed(true)
         setState(next)
+        if (next?.driver_confirmed_at && next.passenger_confirmed_at && !startedReported.current) {
+          startedReported.current = true
+          void onStarted?.()
+        }
         setError(next ? "" : "Pickup unavailable.")
         if (!next?.peer_location) setMapOpen(false)
       } catch {
@@ -61,7 +66,7 @@ export function RidePickupPanel({ bookingId, userId }: { bookingId: string; user
       clearInterval(poll); clearInterval(timer)
       document.removeEventListener("visibilitychange", onVisibility)
     }
-  }, [bookingId, showLocation])
+  }, [bookingId, showLocation, onStarted])
 
   const ownConfirmed = state?.role === "driver" ? state.driver_confirmed_at : state?.passenger_confirmed_at
   const bothConfirmed = !!state?.driver_confirmed_at && !!state.passenger_confirmed_at

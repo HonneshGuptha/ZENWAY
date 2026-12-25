@@ -109,6 +109,8 @@ interface RideRequestItem {
   payment_status?: string | null
   payment_arrangement?: string | null
   updated_at?: string | null
+  pickup_required?: boolean
+  pickup_confirmed_at?: string | null
   passenger_confirmed_at?: string | null
   driver_confirmed_at?: string | null
   created_at: string
@@ -146,7 +148,7 @@ export function RidePage() {
   const [incomingRequests, setIncomingRequests] = React.useState<RideRequestItem[]>([])
   const [mySentRequests, setMySentRequests] = React.useState<RideRequestItem[]>([])
   const [myPublishedRides, setMyPublishedRides] = React.useState<RideWithDriver[]>([])
-  const lifecycle = (req: RideRequestItem) => ({ status: req.status, paymentStatus: req.payment_status, amount: req.total_price ?? (req.ride ? req.ride.price_per_seat * req.seats_requested : null) })
+  const lifecycle = (req: RideRequestItem) => ({ status: req.status, started: Boolean(req.pickup_confirmed_at), paymentStatus: req.payment_status, amount: req.total_price ?? (req.ride ? req.ride.price_per_seat * req.seats_requested : null) })
   const openService = (id: string) => navigate(serviceWorkspaceUrl("ride", id))
   const focusedIncoming = incomingRequests.find(req => req.id === focusedBookingId && (req.ride?.driver_id === userId || myPublishedRides.some(ride => ride.id === req.ride_id && ride.driver_id === userId)))
   const focused = focusedIncoming || mySentRequests.find(req => req.id === focusedBookingId && req.passenger_id === userId)
@@ -305,7 +307,7 @@ export function RidePage() {
           .from("ride_requests")
           .select(`
             id, ride_id, passenger_id, seats_requested, total_price, pickup_note, status,
-            payment_status, payment_arrangement, passenger_confirmed_at, driver_confirmed_at, created_at, updated_at,
+            pickup_required, pickup_confirmed_at, payment_status, payment_arrangement, passenger_confirmed_at, driver_confirmed_at, created_at, updated_at,
             ride:rides(origin_name, destination_name, departure_time, price_per_seat, available_seats, driver_id, driver:public_profiles!rides_driver_id_fkey(full_name, upi_id)),
             passenger:public_profiles!ride_requests_passenger_id_fkey(full_name, university_name, upi_id)
           `)
@@ -329,7 +331,7 @@ export function RidePage() {
           .from("ride_requests")
           .select(`
             id, ride_id, passenger_id, seats_requested, total_price, pickup_note, status,
-            payment_status, payment_arrangement, passenger_confirmed_at, driver_confirmed_at, created_at, updated_at,
+            pickup_required, pickup_confirmed_at, payment_status, payment_arrangement, passenger_confirmed_at, driver_confirmed_at, created_at, updated_at,
             ride:rides(origin_name, destination_name, departure_time, price_per_seat, available_seats, driver_id, driver:public_profiles!rides_driver_id_fkey(full_name, upi_id)),
             passenger:public_profiles!ride_requests_passenger_id_fkey(full_name, university_name, upi_id)
           `)
@@ -910,8 +912,8 @@ export function RidePage() {
       </div>}
 
       {/* Tab Controls & Direction Filter */}
-      {focusedBookingId && focused?.status === "accepted" && !focused.driver_confirmed_at && !focused.passenger_confirmed_at && isVerified && userId && (
-        <RidePickupPanel key={`${userId}:${focusedBookingId}`} bookingId={focusedBookingId} userId={userId} />
+      {focusedBookingId && focused?.status === "accepted" && !focused.pickup_confirmed_at && !focused.driver_confirmed_at && !focused.passenger_confirmed_at && isVerified && userId && (
+        <RidePickupPanel key={`${userId}:${focusedBookingId}`} bookingId={focusedBookingId} userId={userId} onStarted={fetchUserRides} />
       )}
       {!focusedBookingId && <div className="space-y-3">
         <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -1216,6 +1218,7 @@ export function RidePage() {
                     ride.pickup || ride.origin_name,
                     ride.destination || ride.destination_name
                   )
+                  const unresolved = incomingRequests.some(req => req.ride_id === ride.id && req.pickup_required && ["pending", "accepted"].includes(req.status))
                   return (
                     <Card key={ride.id} className="border-border/80">
                       <CardHeader className="p-4 pb-2">
@@ -1250,15 +1253,15 @@ export function RidePage() {
                       <p>Price contribution: <span className="font-semibold text-foreground">₹{ride.price_per_seat}</span></p>
                     </CardContent>
                     <CardFooter className="p-4 pt-2 border-t border-border/60 flex items-center justify-end gap-2">
-                      {ride.status === "scheduled" && (
+                      {(ride.status === "scheduled" || ride.status === "in_progress") && (
                         <Button
                           size="sm"
-                          disabled={actionLoadingId === ride.id}
+                          disabled={actionLoadingId === ride.id || unresolved}
                           onClick={() => handleCompleteRide(ride.id)}
                           className="text-xs h-8 cursor-pointer gap-1.5"
                         >
                           {actionLoadingId === ride.id && <Loader2 className="size-3 animate-spin" />}
-                          <span>Mark Completed</span>
+                          <span>{unresolved ? "Resolve passenger bookings first" : "Mark Completed"}</span>
                         </Button>
                       )}
                     </CardFooter>
@@ -1278,6 +1281,8 @@ export function RidePage() {
                     const bookedAmount = Number(req.total_price ?? 0)
                     const evalState = evaluateRideBookingState({
                       status: req.status,
+                      pickupRequired: req.pickup_required,
+                      pickupConfirmedAt: req.pickup_confirmed_at,
                       passengerConfirmedAt: req.passenger_confirmed_at,
                       driverConfirmedAt: req.driver_confirmed_at,
                       paymentStatus: req.payment_status,
@@ -1292,7 +1297,7 @@ export function RidePage() {
                             <span className="font-semibold text-foreground">
                               {req.passenger?.full_name} ({req.seats_requested} seat{req.seats_requested > 1 ? "s" : ""})
                             </span>
-                            <StatusBadge status={evalState.isFullyCompleted ? "completed" : req.status} showIcon />
+                            <StatusBadge status={evalState.isFullyCompleted ? "completed" : req.status} customLabel={req.status === "accepted" && req.pickup_required ? evalState.statusBadgeText : undefined} showIcon />
                           </div>
                           <p className="text-muted-foreground text-[11px]">
                             Route: {req.ride?.origin_name} → {req.ride?.destination_name}
@@ -1326,6 +1331,8 @@ export function RidePage() {
                                 <CheckCircle2 className="size-3" />
                                 <span>{req.passenger_confirmed_at ? "Confirm Drop-off & Complete" : "Confirm Drop-off"}</span>
                               </Button>
+                            ) : evalState.stage === "accepted_awaiting_pickup" ? (
+                              <Button size="sm" variant="outline" disabled={!isVerified || actionLoadingId === req.id} onClick={() => setCancelModalState({isOpen:true,requestId:req.id,title:"Uncollected carpool booking"})}>Cancel booking</Button>
                             ) : (
                               <span className="text-[11px] text-muted-foreground italic">
                                 Drop-off confirmed • Awaiting passenger
@@ -1340,6 +1347,7 @@ export function RidePage() {
                               <MessageSquare className="size-3" />
                               <span>Contact Passenger</span>
                             </Button>
+                            {req.pickup_required && <Button size="sm" variant="outline" onClick={() => setDisputeModalState({isOpen:true,transactionId:req.id,respondentId:req.passenger_id,title:"Carpool booking"})}>File Dispute</Button>}
                           </div>
                         )}
 
@@ -1444,6 +1452,8 @@ export function RidePage() {
                   const bookedAmount = Number(req.total_price ?? 0)
                   const evalState = evaluateRideBookingState({
                     status: req.status,
+                    pickupRequired: req.pickup_required,
+                    pickupConfirmedAt: req.pickup_confirmed_at,
                     passengerConfirmedAt: req.passenger_confirmed_at,
                     driverConfirmedAt: req.driver_confirmed_at,
                     paymentStatus: req.payment_status,
@@ -1477,7 +1487,7 @@ export function RidePage() {
                               {req.ride?.departure_time ? formatReadableDateTime(req.ride.departure_time) : ""}
                             </CardDescription>
                           </div>
-                          <StatusBadge status={evalState.isFullyCompleted ? "completed" : req.status} showIcon />
+                          <StatusBadge status={evalState.isFullyCompleted ? "completed" : req.status} customLabel={req.status === "accepted" && req.pickup_required ? evalState.statusBadgeText : undefined} showIcon />
                         </div>
                       </CardHeader>
                     <CardContent className="p-4 pt-1 space-y-1 text-xs text-muted-foreground">
@@ -1525,6 +1535,8 @@ export function RidePage() {
                               <CheckCircle2 className="size-3" />
                               <span>{req.driver_confirmed_at ? "Confirm Completion & Finalize" : "Confirm Completion"}</span>
                             </Button>
+                          ) : evalState.stage === "accepted_awaiting_pickup" ? (
+                            <Button size="sm" variant="outline" disabled={!isVerified || actionLoadingId === req.id} onClick={() => setCancelModalState({isOpen:true,requestId:req.id,title:"Uncollected carpool booking"})}>Cancel booking</Button>
                           ) : (
                             <span className="text-[11px] text-muted-foreground italic">
                               Completion confirmed • Awaiting driver

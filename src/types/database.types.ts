@@ -779,6 +779,8 @@ export type Database = {
           passenger_id: string
           payment_arrangement: string | null
           payment_status: string | null
+          pickup_required: boolean
+          pickup_confirmed_at: string | null
           pickup_note: string | null
           ride_id: string
           seats_requested: number
