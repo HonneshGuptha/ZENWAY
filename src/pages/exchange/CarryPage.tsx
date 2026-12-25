@@ -49,6 +49,8 @@ import { CancellationModal } from "@/components/exchange/CancellationModal"
 import { DisputeModal } from "@/components/exchange/DisputeModal"
 import { ContactHandoffCard } from "@/components/ContactHandoffCard"
 import { StatusBadge } from "@/components/ui/StatusBadge"
+import { ServiceWorkspaceHeader, ServiceWorkspaceLink } from "@/components/exchange/ServiceWorkspace"
+import { isOperationalService, serviceWorkspaceUrl } from "@/utils/serviceWorkspace"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { useProfileGuard } from "@/hooks/useProfileGuard"
 import { ProfileCompletionModal } from "@/components/profile/ProfileCompletionModal"
@@ -130,13 +132,27 @@ interface CarryOfferItem {
 export function CarryPage() {
   const { user, profile, isVerified } = useAuth()
   const userId = user?.id
-  const { navigate } = useRouter()
+  const { navigate, queryParams } = useRouter()
+  const focusedBookingId = queryParams.get("booking")
 
-  const [activeTab, setActiveTab] = React.useState<"browse" | "manage">("browse")
+  const [activeTab, setActiveTab] = React.useState<"browse" | "manage">(queryParams.get("view") === "manage" ? "manage" : "browse")
   const [requests, setRequests] = React.useState<CarryRequestWithDetails[]>([])
   const [incomingOffers, setIncomingOffers] = React.useState<CarryOfferItem[]>([])
   const [mySentOffers, setMySentOffers] = React.useState<CarryOfferItem[]>([])
   const [myRequests, setMyRequests] = React.useState<CarryRequestWithDetails[]>([])
+  const lifecycle = (req: CarryRequestWithDetails) => ({status: req.status, paymentStatus: req.payment_status, amount: req.reward_amount})
+  const offerLifecycle = (offer: CarryOfferItem) => ({
+    status: offer.status === "accepted" ? offer.request?.status || offer.status : offer.status,
+    paymentStatus: offer.status === "accepted" ? offer.request?.payment_status : null,
+    amount: offer.request?.reward_amount,
+  })
+  const openService = (id: string) => navigate(serviceWorkspaceUrl("carry", id))
+  const focusedRequest = myRequests.find(req => req.id === focusedBookingId && req.requester_id === userId)
+  const focusedOffer = mySentOffers.find(offer => offer.request_id === focusedBookingId && offer.carrier_id === userId)
+  const visibleRequests = myRequests.filter(req => req.requester_id === userId && (focusedBookingId ? req.id === focusedBookingId : isOperationalService(lifecycle(req))))
+  const visibleOffers = mySentOffers.filter(offer => offer.carrier_id === userId && (focusedBookingId ? offer.request_id === focusedBookingId : isOperationalService(offerLifecycle(offer))))
+  const visibleIncoming = incomingOffers.filter(offer => offer.status === "pending" && visibleRequests.some(req => req.id === offer.request_id && req.status === "open"))
+  const displayedTab = focusedBookingId ? "detail" : activeTab
   const [isLoading, setIsLoading] = React.useState(true)
   const [fetchError, setFetchError] = React.useState<string | null>(null)
   const [actionLoadingId, setActionLoadingId] = React.useState<string | null>(null)
@@ -324,8 +340,8 @@ export function CarryPage() {
 
   useRealtimeInvalidation({
     enabled: Boolean(userId && isVerified),
-    topic: activeTab === "browse" ? "carry-browse" : `carry-manage:${userId ?? ""}`,
-    onRefresh: activeTab === "browse" ? () => fetchCarryRequests(true) : fetchUserCarryData,
+    topic: displayedTab === "browse" ? "carry-browse" : `carry-manage:${userId ?? ""}`,
+    onRefresh: displayedTab === "browse" ? () => fetchCarryRequests(true) : fetchUserCarryData,
     cleanupScope: "carry",
     logLabel: "CarryPage",
   })
@@ -430,6 +446,7 @@ export function CarryPage() {
       if (error) throw error
 
       toast.success("Offer submitted! The requester will review your proposal.")
+      openService(offeringRequest.id)
       setOfferingRequest(null)
       setOfferMessage("")
       setOfferEta("")
@@ -459,6 +476,8 @@ export function CarryPage() {
       })
       if (error) throw error
       toast.success("Offer accepted! Carrier has been assigned.")
+      const requestId = incomingOffers.find(offer => offer.id === offerId)?.request_id
+      if (requestId) openService(requestId)
       await fetchUserCarryData()
       await fetchCarryRequests()
     } catch (err: any) {
@@ -603,18 +622,19 @@ export function CarryPage() {
       hasCheckedPaymentResumeRef.current = true
       return
     }
+    if (focusedBookingId && pendingId !== focusedBookingId) return
     const match = myRequests.find((r) => r.id === pendingId)
     if (match && match.status === "delivered" && Number(match.reward_amount ?? 0) > 0 && (match.payment_status === "pending" || match.payment_status === "reported_paid" || !match.payment_status)) {
       hasCheckedPaymentResumeRef.current = true
       queueMicrotask(() => {
-        setActiveTab("manage")
+        navigate(serviceWorkspaceUrl("carry", match.id), { replace: true })
         handleOpenRequesterUPI(match)
       })
     } else if (myRequests.length > 0) {
       clearPendingPaymentIntent(user.id, "carry", pendingId)
       hasCheckedPaymentResumeRef.current = true
     }
-  }, [isLoading, isVerified, myRequests, showUPI, user?.id])
+  }, [isLoading, isVerified, myRequests, showUPI, user?.id, navigate, focusedBookingId])
 
   // Submit Review
   const handleSubmitReview = async (e: React.FormEvent) => {
@@ -669,7 +689,7 @@ export function CarryPage() {
       className="max-w-6xl mx-auto space-y-6 pt-2 pb-28 sm:pb-32 px-4 sm:px-6"
     >
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
+      {focusedBookingId ? <ServiceWorkspaceHeader service="carry" record={focusedRequest ? lifecycle(focusedRequest) : focusedOffer ? offerLifecycle(focusedOffer) : undefined} title={focusedRequest?.item_title || focusedOffer?.request?.item_title} role={focusedRequest ? "Requester" : focusedOffer ? "Carrier" : undefined} onBack={() => {setActiveTab("manage"); navigate("/carry")}} onHistory={() => navigate("/activity")} /> : <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
         <div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-primary/20 bg-primary/10 text-primary text-[11px] font-semibold">
             <Package className="size-3.5" />
@@ -694,16 +714,16 @@ export function CarryPage() {
             </Button>
           )}
         </div>
-      </div>
+      </div>}
 
       {/* Tab Controls */}
-      <div className="flex items-center justify-between gap-4">
+      {!focusedBookingId && <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl">
           <button
             type="button"
             onClick={() => setActiveTab("browse")}
             className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-              activeTab === "browse"
+              displayedTab === "browse"
                 ? "bg-card text-foreground shadow-xs font-bold"
                 : "text-muted-foreground hover:text-foreground"
             }`}
@@ -720,12 +740,12 @@ export function CarryPage() {
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              My Requests & Offers ({myRequests.length + mySentOffers.length})
+              My Requests & Offers ({visibleRequests.length + visibleOffers.length})
             </button>
           )}
         </div>
 
-        {activeTab === "browse" && (
+        {displayedTab === "browse" && (
           <div className="relative w-full sm:w-64">
             <Input
               type="search"
@@ -737,10 +757,10 @@ export function CarryPage() {
             <Search className="size-3.5 text-muted-foreground absolute left-2.5 top-2.5 pointer-events-none" />
           </div>
         )}
-      </div>
+      </div>}
 
       {/* BROWSE TAB */}
-      {activeTab === "browse" && (
+      {displayedTab === "browse" && (
         <div className="space-y-4">
           {/* Size Filter Pills */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
@@ -926,16 +946,16 @@ export function CarryPage() {
       )}
 
       {/* MANAGE TAB */}
-      {activeTab === "manage" && (
+      {displayedTab !== "browse" && (
         <div className="space-y-8">
           {/* Requester: My Requests & Incoming Offers */}
-          <div className="space-y-4">
+          {(!focusedBookingId || !!focusedRequest) && <div className="space-y-4">
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
               <Package className="size-4 text-primary" />
               <span>Deliveries You Requested</span>
             </h2>
 
-            {myRequests.length === 0 ? (
+            {visibleRequests.length === 0 ? (
               <EmptyState
                 variant="no-data"
                 title="No delivery requests posted"
@@ -944,8 +964,9 @@ export function CarryPage() {
                 onAction={() => setIsCreateModalOpen(true)}
               />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {myRequests.map((req) => {
+              <div className={focusedBookingId ? "grid grid-cols-1 gap-4" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
+                {visibleRequests.map((req) => {
+                  if (!focusedBookingId && req.status !== "open") return <ServiceWorkspaceLink key={req.id} title={req.item_title} subtitle={`${req.pickup_location} → ${req.delivery_location} · ₹${req.reward_amount}`} record={lifecycle(req)} onOpen={() => openService(req.id)} />
                   const evalState = evaluateCarryDeliveryState({
                     requestStatus: req.status,
                     requesterConfirmedAt: req.requester_confirmed_at,
@@ -1099,11 +1120,11 @@ export function CarryPage() {
             )}
 
             {/* Incoming Carrier Offers */}
-            {incomingOffers.length > 0 && (
+            {visibleIncoming.length > 0 && (
               <div className="pt-2 space-y-3">
                 <h3 className="text-sm font-semibold text-foreground">Carrier Offers on Your Requests</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {incomingOffers.map((offer) => (
+                  {visibleIncoming.map((offer) => (
                     <Card key={offer.id} className="border-border/80 p-3 flex flex-col justify-between">
                       <div className="space-y-1 text-xs">
                         <div className="flex items-center justify-between">
@@ -1136,16 +1157,16 @@ export function CarryPage() {
                 </div>
               </div>
             )}
-          </div>
+          </div>}
 
           {/* Carrier: My Sent Offers */}
-          <div className="space-y-4">
+          {(!focusedBookingId || !!focusedOffer) && <div className="space-y-4">
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
               <Truck className="size-4 text-primary" />
               <span>Deliveries You Offered to Carry</span>
             </h2>
 
-            {mySentOffers.length === 0 ? (
+            {visibleOffers.length === 0 ? (
               <EmptyState
                 variant="no-data"
                 title="No delivery offers submitted"
@@ -1154,8 +1175,9 @@ export function CarryPage() {
                 onAction={() => setActiveTab("browse")}
               />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {mySentOffers.map((offer) => {
+              <div className={focusedBookingId ? "grid grid-cols-1 gap-4" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
+                {visibleOffers.map((offer) => {
+                  if (!focusedBookingId) return <ServiceWorkspaceLink key={offer.id} title={offer.request?.item_title || "Delivery"} subtitle={`${offer.request?.pickup_location || "Campus"} → ${offer.request?.delivery_location || "Campus"}`} record={offerLifecycle(offer)} onOpen={() => openService(offer.request_id)} />
                   const evalState = evaluateCarryDeliveryState({
                     requestStatus: offer.request?.status,
                     offerStatus: offer.status,
@@ -1277,7 +1299,8 @@ export function CarryPage() {
                 })}
               </div>
             )}
-          </div>
+          </div>}
+          {focusedBookingId && !focusedRequest && !focusedOffer && <EmptyState variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only authorized participants can open this workspace." actionLabel="Back to deliveries" onAction={() => {setActiveTab("manage"); navigate("/carry")}} />}
         </div>
       )}
 

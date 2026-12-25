@@ -61,6 +61,8 @@ import {
 } from "@/utils/paymentResume"
 import { ContactHandoffCard } from "@/components/ContactHandoffCard"
 import { StatusBadge } from "@/components/ui/StatusBadge"
+import { ServiceWorkspaceHeader, ServiceWorkspaceLink } from "@/components/exchange/ServiceWorkspace"
+import { isOperationalService, serviceWorkspaceUrl } from "@/utils/serviceWorkspace"
 import { EmptyState } from "@/components/ui/EmptyState"
 import {
   getVehicleBookingBlocker,
@@ -145,15 +147,18 @@ export function RentPage() {
   const { navigate, queryParams } = useRouter()
   const focusedBookingId = queryParams.get("booking")
 
-  const [activeTab, setActiveTab] = React.useState<"browse" | "owner" | "renter">("browse")
+  const [activeTab, setActiveTab] = React.useState<"browse" | "owner" | "renter">(queryParams.get("view") === "manage" ? "renter" : "browse")
   const [bookingClock, setBookingClock] = React.useState(Date.now)
   const [vehicles, setVehicles] = React.useState<VehicleWithDetails[]>([])
   const [ownedVehicles, setOwnedVehicles] = React.useState<Pick<VehicleWithDetails, "id" | "title" | "status">[]>([])
   const [incomingRequests, setIncomingRequests] = React.useState<RentalRequestItem[]>([])
   const [mySentRequests, setMySentRequests] = React.useState<RentalRequestItem[]>([])
-  const operationalStatuses = ["pending", "accepted", "active"]
-  const visibleIncoming = incomingRequests.filter(req => focusedBookingId ? req.id === focusedBookingId : operationalStatuses.includes(req.status))
-  const visibleSent = mySentRequests.filter(req => focusedBookingId ? req.id === focusedBookingId : operationalStatuses.includes(req.status))
+  const lifecycle = (req: RentalRequestItem) => ({ status: req.status, paymentStatus: req.payment_status, amount: req.total_price })
+  const openService = (id: string) => navigate(serviceWorkspaceUrl("rent", id))
+  const focused = incomingRequests.find(req => req.id === focusedBookingId && req.owner_id === userId) || mySentRequests.find(req => req.id === focusedBookingId && req.renter_id === userId)
+  const focusedOwner = focused?.owner_id === userId
+  const visibleIncoming = incomingRequests.filter(req => req.owner_id === userId && (focusedBookingId ? req.id === focusedBookingId : isOperationalService(lifecycle(req))))
+  const visibleSent = mySentRequests.filter(req => req.renter_id === userId && (focusedBookingId ? req.id === focusedBookingId : isOperationalService(lifecycle(req))))
   const displayedTab = focusedBookingId ? "detail" : activeTab
   const [isLoading, setIsLoading] = React.useState(true)
   const [fetchError, setFetchError] = React.useState<string | null>(null)
@@ -571,7 +576,8 @@ export function RentPage() {
       setStartDate("")
       setEndDate("")
       await fetchUserRentals()
-      setActiveTab("renter")
+      if (bookingResult.bookingId) openService(bookingResult.bookingId)
+      else setActiveTab("renter")
     } catch (rpcErr: unknown) {
       console.error("[RentPage] Booking request error:", rpcErr)
       const message = rpcErr instanceof Error ? rpcErr.message : "Failed to submit booking request."
@@ -601,6 +607,7 @@ export function RentPage() {
       setIncomingRequests((prev) =>
         prev.map((req) => (req.id === requestId ? { ...req, status: "accepted" } : req))
       )
+      openService(requestId)
       await fetchUserRentals()
       await fetchVehicles()
     } catch (err: any) {
@@ -773,6 +780,7 @@ export function RentPage() {
       hasCheckedPaymentResumeRef.current = true
       return
     }
+    if (focusedBookingId && pendingId !== focusedBookingId) return
     const match = mySentRequests.find((r) => r.id === pendingId)
     if (match && match.status === "completed" && Number(match.total_price ?? 0) > 0 && (match.payment_status === "pending" || match.payment_status === "reported_paid" || !match.payment_status)) {
       hasCheckedPaymentResumeRef.current = true
@@ -784,7 +792,7 @@ export function RentPage() {
       clearPendingPaymentIntent(user.id, "rent", pendingId)
       hasCheckedPaymentResumeRef.current = true
     }
-  }, [isLoading, isVerified, mySentRequests, showUPI, user?.id, navigate])
+  }, [isLoading, isVerified, mySentRequests, showUPI, user?.id, navigate, focusedBookingId])
 
   // Submit Review
   const handleSubmitReview = async (e: React.FormEvent) => {
@@ -839,7 +847,7 @@ export function RentPage() {
       className="max-w-6xl mx-auto space-y-6 pt-2 pb-28 sm:pb-32 px-4 sm:px-6"
     >
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
+      {focusedBookingId ? <ServiceWorkspaceHeader service="rent" record={focused && lifecycle(focused)} title={focused?.vehicle?.title} role={focused ? (focusedOwner ? "Owner" : "Renter") : undefined} onBack={() => { setActiveTab(focusedOwner ? "owner" : "renter"); navigate("/rent") }} onHistory={() => navigate("/activity")} /> : <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
         <div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-primary/20 bg-primary/10 text-primary text-[11px] font-semibold">
             <KeyRound className="size-3.5" />
@@ -864,12 +872,10 @@ export function RentPage() {
             </Button>
           )}
         </div>
-      </div>
+      </div>}
 
       {/* Main Tab Controls */}
-      {focusedBookingId ? (
-        <Button type="button" variant="ghost" className="self-start" onClick={() => navigate("/activity")}>← Back to Activity</Button>
-      ) : (
+      {!focusedBookingId && (
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           <div className="grid grid-cols-3 gap-1 bg-muted/60 p-1 rounded-xl">
             {([
@@ -1159,7 +1165,7 @@ export function RentPage() {
           {(displayedTab === "owner" || (displayedTab === "detail" && visibleIncoming.length > 0)) && <div className="space-y-4">
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
               <KeyRound className="size-4 text-primary" />
-              <span>Incoming Rental Requests (My Vehicles)</span>
+              <span>{focusedBookingId ? "Rental details and actions" : "Incoming Rental Requests (My Vehicles)"}</span>
             </h2>
 
             {visibleIncoming.length === 0 ? (
@@ -1171,8 +1177,9 @@ export function RentPage() {
                 onAction={() => setIsListModalOpen(true)}
               />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className={focusedBookingId ? "grid grid-cols-1 gap-4" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
                 {visibleIncoming.map((req) => {
+                  if (!focusedBookingId && req.status !== "pending") return <ServiceWorkspaceLink key={req.id} title={req.vehicle?.title || "Rental"} subtitle={`Renter: ${req.renter?.full_name || "Student"} · ₹${req.total_price}`} record={lifecycle(req)} onOpen={() => openService(req.id)} />
                   const listingPaused = ownedVehicles.some((vehicle) => vehicle.id === req.vehicle_id && vehicle.status === "paused")
                   const bookedAmount = Number(req.total_price ?? 0)
                   const evalState = evaluateRentalBookingState({
@@ -1194,7 +1201,7 @@ export function RentPage() {
                             Renter: {req.renter?.full_name || "Student"} ({req.renter?.university_name || "Campus"})
                           </CardDescription>
                         </div>
-                        <StatusBadge status={evalState.isFullyCompleted ? "completed" : req.status} showIcon />
+                        <StatusBadge status={evalState.isSettled ? "settled" : evalState.isDisputed ? "disputed" : evalState.isAwaitingReceipt ? "reported_paid" : evalState.isFullyCompleted && bookedAmount > 0 ? "pending" : req.status} customLabel={evalState.isFullyCompleted && bookedAmount > 0 && !evalState.isSettled && !evalState.isDisputed && !evalState.isAwaitingReceipt ? "Payment pending" : undefined} showIcon />
                       </div>
                     </CardHeader>
                     <CardContent className="p-4 pt-1 space-y-1.5 text-xs text-muted-foreground">
@@ -1335,7 +1342,7 @@ export function RentPage() {
           {(displayedTab === "renter" || (displayedTab === "detail" && visibleSent.length > 0)) && <div className="space-y-4">
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
               <Calendar className="size-4 text-primary" />
-              <span>My Vehicle Reservations</span>
+              <span>{focusedBookingId ? "Rental details and actions" : "My Vehicle Reservations"}</span>
             </h2>
 
             {visibleSent.length === 0 ? (
@@ -1347,8 +1354,9 @@ export function RentPage() {
                 onAction={() => setActiveTab("browse")}
               />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className={focusedBookingId ? "grid grid-cols-1 gap-4" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
                 {visibleSent.map((req) => {
+                  if (!focusedBookingId) return <ServiceWorkspaceLink key={req.id} title={req.vehicle?.title || "Rental"} subtitle={`Pickup: ${req.vehicle?.pickup_location || "Campus"} · ₹${req.total_price}`} record={lifecycle(req)} onOpen={() => openService(req.id)} />
                   const bookedAmount = Number(req.total_price ?? 0)
                   const evalState = evaluateRentalBookingState({
                     status: req.status,
@@ -1370,7 +1378,7 @@ export function RentPage() {
                             <span>{req.vehicle?.pickup_location}</span>
                           </CardDescription>
                         </div>
-                        <StatusBadge status={evalState.isFullyCompleted ? "completed" : req.status} showIcon />
+                        <StatusBadge status={evalState.isSettled ? "settled" : evalState.isDisputed ? "disputed" : evalState.isAwaitingReceipt ? "reported_paid" : evalState.isFullyCompleted && bookedAmount > 0 ? "pending" : req.status} customLabel={evalState.isFullyCompleted && bookedAmount > 0 && !evalState.isSettled && !evalState.isDisputed && !evalState.isAwaitingReceipt ? "Payment pending" : undefined} showIcon />
                       </div>
                     </CardHeader>
                     <CardContent className="p-4 pt-1 space-y-1.5 text-xs text-muted-foreground">
@@ -1510,7 +1518,7 @@ export function RentPage() {
             )}
           </div>}
           {displayedTab === "detail" && visibleIncoming.length === 0 && visibleSent.length === 0 && (
-            <EmptyState variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only bookings associated with your account can be opened." actionLabel="Back to Activity" onAction={() => navigate("/activity")} />
+            <EmptyState variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only bookings associated with your account can be opened." actionLabel="Back to rentals" onAction={() => navigate("/rent?view=manage")} />
           )}
           {displayedTab !== "detail" && <Button variant="ghost" onClick={() => navigate("/activity")}>View booking history in Activity</Button>}
         </div>

@@ -1,3 +1,4 @@
+import { notificationWorkspaceUrl } from "@/utils/serviceWorkspace"
 import * as React from "react"
 import { motion } from "motion/react"
 import { useNotifications } from "@/context/NotificationContext"
@@ -131,7 +132,9 @@ export function MascotNotificationToast() {
       navigate(activeMascotNotification.actionUrl)
     } else {
       const type = activeMascotNotification.type?.toLowerCase() || ""
-      if (type.includes("rent")) navigate("/rent")
+      const workspace = notificationWorkspaceUrl(type, activeMascotNotification.data)
+      if (workspace) navigate(workspace)
+      else if (type.includes("rent")) navigate("/rent")
       else if (type.includes("ride")) navigate("/ride")
       else if (type.includes("carry")) navigate("/carry")
       else navigate("/activity")

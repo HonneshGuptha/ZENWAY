@@ -71,6 +71,8 @@ import {
 } from "@/utils/paymentResume"
 import { ContactHandoffCard } from "@/components/ContactHandoffCard"
 import { StatusBadge } from "@/components/ui/StatusBadge"
+import { ServiceWorkspaceHeader, ServiceWorkspaceLink } from "@/components/exchange/ServiceWorkspace"
+import { isOperationalService, serviceWorkspaceUrl } from "@/utils/serviceWorkspace"
 import { EmptyState } from "@/components/ui/EmptyState"
 
 interface RideWithDriver {
@@ -134,14 +136,23 @@ let rideChannelCleanup: Promise<unknown> = Promise.resolve()
 export function RidePage() {
   const { user, profile, isVerified } = useAuth()
   const userId = user?.id
-  const { navigate } = useRouter()
+  const { navigate, queryParams } = useRouter()
+  const focusedBookingId = queryParams.get("booking")
 
-  const [activeTab, setActiveTab] = React.useState<"browse" | "manage">("browse")
+  const [activeTab, setActiveTab] = React.useState<"browse" | "manage">(queryParams.get("view") === "manage" ? "manage" : "browse")
   const [feedDirection, setFeedDirection] = React.useState<"all" | RideDirection>("all")
   const [rides, setRides] = React.useState<RideWithDriver[]>([])
   const [incomingRequests, setIncomingRequests] = React.useState<RideRequestItem[]>([])
   const [mySentRequests, setMySentRequests] = React.useState<RideRequestItem[]>([])
   const [myPublishedRides, setMyPublishedRides] = React.useState<RideWithDriver[]>([])
+  const lifecycle = (req: RideRequestItem) => ({ status: req.status, paymentStatus: req.payment_status, amount: req.total_price ?? (req.ride ? req.ride.price_per_seat * req.seats_requested : null) })
+  const openService = (id: string) => navigate(serviceWorkspaceUrl("ride", id))
+  const focusedIncoming = incomingRequests.find(req => req.id === focusedBookingId && (req.ride?.driver_id === userId || myPublishedRides.some(ride => ride.id === req.ride_id && ride.driver_id === userId)))
+  const focused = focusedIncoming || mySentRequests.find(req => req.id === focusedBookingId && req.passenger_id === userId)
+  const visibleIncoming = incomingRequests.filter(req => (req.ride?.driver_id === userId || myPublishedRides.some(ride => ride.id === req.ride_id && ride.driver_id === userId)) && (focusedBookingId ? req.id === focusedBookingId : isOperationalService(lifecycle(req))))
+  const visibleSent = mySentRequests.filter(req => req.passenger_id === userId && (focusedBookingId ? req.id === focusedBookingId : isOperationalService(lifecycle(req))))
+  const visiblePublished = myPublishedRides.filter(ride => ride.status === "scheduled" || ride.status === "in_progress")
+  const displayedTab = focusedBookingId ? "detail" : activeTab
   const [isLoading, setIsLoading] = React.useState(true)
   const [fetchError, setFetchError] = React.useState<string | null>(null)
   const [actionLoadingId, setActionLoadingId] = React.useState<string | null>(null)
@@ -378,8 +389,8 @@ export function RidePage() {
   React.useEffect(() => {
     if (!userId || !isVerified) return
 
-    const topic = activeTab === "browse" ? "ride-browse" : "ride-manage:" + userId
-    const refresh = activeTab === "browse" ? () => fetchRides(true) : fetchUserRides
+    const topic = displayedTab === "browse" ? "ride-browse" : "ride-manage:" + userId
+    const refresh = displayedTab === "browse" ? () => fetchRides(true) : fetchUserRides
 
     let active = true
     let refreshTimer: number | undefined
@@ -417,7 +428,7 @@ export function RidePage() {
         console.error("[RidePage] Realtime cleanup error:", error)
       })
     }
-  }, [activeTab, fetchRides, fetchUserRides, isVerified, userId])
+  }, [displayedTab, fetchRides, fetchUserRides, isVerified, userId])
 
   // Student Hub Suggestion Handler
   const handleSuggestHub = async (e?: React.FormEvent) => {
@@ -554,7 +565,7 @@ export function RidePage() {
       setIsSubmittingJoin(true)
 
       // 1. Authoritative server-side seat booking RPC
-      const { error: rpcErr } = await (supabase.rpc as any)("create_ride_booking", {
+      const { data: bookingId, error: rpcErr } = await (supabase.rpc as any)("create_ride_booking", {
         p_ride_id: joiningRide.id,
         p_seats_requested: seatsNum,
         p_pickup_note: joinNotes.trim() || null,
@@ -587,7 +598,8 @@ export function RidePage() {
       setSeatsRequested("1")
       setJoinNotes("")
       await fetchUserRides()
-      setActiveTab("manage")
+      if (typeof bookingId === "string") openService(bookingId)
+      else setActiveTab("manage")
     } catch (err: any) {
       console.error("[RidePage] Join request error:", err)
       toast.error(err.message || "Failed to request seat.")
@@ -615,6 +627,7 @@ export function RidePage() {
       setIncomingRequests((prev) =>
         prev.map((req) => (req.id === requestId ? { ...req, status: "accepted" } : req))
       )
+      openService(requestId)
       await fetchUserRides()
       await fetchRides()
     } catch (err: any) {
@@ -781,18 +794,19 @@ export function RidePage() {
       hasCheckedPaymentResumeRef.current = true
       return
     }
+    if (focusedBookingId && pendingId !== focusedBookingId) return
     const match = mySentRequests.find((r) => r.id === pendingId)
     if (match && match.status === "completed" && Number(match.total_price ?? 0) > 0 && (match.payment_status === "pending" || match.payment_status === "reported_paid" || !match.payment_status)) {
       hasCheckedPaymentResumeRef.current = true
       queueMicrotask(() => {
-        setActiveTab("manage")
+        navigate(serviceWorkspaceUrl("ride", match.id), { replace: true })
         handleOpenPassengerUPI(match)
       })
     } else if (mySentRequests.length > 0) {
       clearPendingPaymentIntent(user.id, "ride", pendingId)
       hasCheckedPaymentResumeRef.current = true
     }
-  }, [isLoading, isVerified, mySentRequests, showUPI, user?.id])
+  }, [isLoading, isVerified, mySentRequests, showUPI, user?.id, navigate, focusedBookingId])
 
   // Review Submit
   const handleSubmitReview = async (e: React.FormEvent) => {
@@ -867,7 +881,7 @@ export function RidePage() {
       className="max-w-6xl mx-auto space-y-6 pt-2 pb-28 sm:pb-32 px-4 sm:px-6"
     >
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
+      {focusedBookingId ? <ServiceWorkspaceHeader service="ride" record={focused && lifecycle(focused)} title={focused?.ride ? `${focused.ride.origin_name} → ${focused.ride.destination_name}` : undefined} role={focused ? (focusedIncoming ? "Driver" : "Passenger") : undefined} onBack={() => {setActiveTab("manage"); navigate("/ride")}} onHistory={() => navigate("/activity")} /> : <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
         <div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-primary/20 bg-primary/10 text-primary text-[11px] font-semibold">
             <Car className="size-3.5" />
@@ -892,22 +906,22 @@ export function RidePage() {
             </Button>
           )}
         </div>
-      </div>
+      </div>}
 
       {/* Tab Controls & Direction Filter */}
-      <div className="space-y-3">
+      {!focusedBookingId && <div className="space-y-3">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl">
             <button
               type="button"
               onClick={() => setActiveTab("browse")}
               className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "browse"
+                displayedTab === "browse"
                   ? "bg-card text-foreground shadow-xs font-bold"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              Available Rides ({activeTab === "browse" ? filteredRides.length : rides.length})
+              Available Rides ({displayedTab === "browse" ? filteredRides.length : rides.length})
             </button>
             {user && (
               <button
@@ -919,14 +933,14 @@ export function RidePage() {
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                My Rides & Seats ({myPublishedRides.length + mySentRequests.length})
+                My Rides & Seats ({visiblePublished.length + visibleSent.length + visibleIncoming.length})
               </button>
             )}
           </div>
         </div>
 
         {/* Direction Filter Bar & Search for Browse Tab */}
-        {activeTab === "browse" && (
+        {displayedTab === "browse" && (
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
             <div className="flex items-center gap-1 bg-muted/70 p-1 rounded-xl border border-border/50 self-start sm:self-auto">
               <button
@@ -986,7 +1000,7 @@ export function RidePage() {
         )}
 
         {/* Approved Corridor Quick-Select Chips */}
-        {activeTab === "browse" && approvedHubs.length > 0 && (
+        {displayedTab === "browse" && approvedHubs.length > 0 && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none pt-1">
             <span className="text-[11px] text-muted-foreground font-medium shrink-0 mr-1">Corridors:</span>
             <button
@@ -1019,10 +1033,10 @@ export function RidePage() {
             })}
           </div>
         )}
-      </div>
+      </div>}
 
       {/* BROWSE TAB */}
-      {activeTab === "browse" && (
+      {displayedTab === "browse" && (
         <div className="space-y-4">
           {isLoading ? (
             <div className="min-h-[30vh] flex flex-col items-center justify-center space-y-3">
@@ -1190,16 +1204,16 @@ export function RidePage() {
       )}
 
       {/* MANAGE TAB */}
-      {activeTab === "manage" && (
+      {displayedTab !== "browse" && (
         <div className="space-y-8">
           {/* Driver: My Published Rides & Passenger Requests */}
-          <div className="space-y-4">
+          {(!focusedBookingId || !!focusedIncoming) && <div className="space-y-4">
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
               <Car className="size-4 text-primary" />
-              <span>Rides You Are Driving</span>
+              <span>{focusedBookingId ? "Ride details and actions" : "Rides You Are Driving"}</span>
             </h2>
 
-            {myPublishedRides.length === 0 ? (
+            {!focusedBookingId && (visiblePublished.length === 0 ? (
               <EmptyState
                 variant="no-data"
                 title="No scheduled rides"
@@ -1209,8 +1223,8 @@ export function RidePage() {
                 className="lg:pb-32"
               />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {myPublishedRides.map((ride) => {
+              <div className={focusedBookingId ? "grid grid-cols-1 gap-4" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
+                {visiblePublished.map((ride) => {
                   const rideDir = getRideDirection(
                     ride.pickup || ride.origin_name,
                     ride.destination || ride.destination_name
@@ -1265,14 +1279,15 @@ export function RidePage() {
                 )
               })}
               </div>
-            )}
+            ))}
 
             {/* Incoming Passenger Requests */}
-            {incomingRequests.length > 0 && (
+            {visibleIncoming.length > 0 && (
               <div className="pt-2 space-y-3">
                 <h3 className="text-sm font-semibold text-foreground">Passenger Requests for Your Rides</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {incomingRequests.map((req) => {
+                <div className={focusedBookingId ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 md:grid-cols-2 gap-3"}>
+                  {visibleIncoming.map((req) => {
+                    if (!focusedBookingId && req.status !== "pending") return <ServiceWorkspaceLink key={req.id} title={req.passenger?.full_name || "Passenger"} subtitle={`${req.ride?.origin_name || "Campus"} → ${req.ride?.destination_name || "Campus"}`} record={lifecycle(req)} onOpen={() => openService(req.id)} />
                     const bookedAmount = Number(req.total_price ?? 0)
                     const evalState = evaluateRideBookingState({
                       status: req.status,
@@ -1417,16 +1432,16 @@ export function RidePage() {
                 </div>
               </div>
             )}
-          </div>
+          </div>}
 
           {/* Passenger: My Seat Requests */}
-          <div className="space-y-4">
+          {(!focusedBookingId || (!!focused && !focusedIncoming)) && <div className="space-y-4">
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
               <Users className="size-4 text-primary" />
               <span>Your Seat Reservations (As Passenger)</span>
             </h2>
 
-            {mySentRequests.length === 0 ? (
+            {visibleSent.length === 0 ? (
               <EmptyState
                 variant="no-data"
                 title="No carpool reservations"
@@ -1435,8 +1450,9 @@ export function RidePage() {
                 onAction={() => setActiveTab("browse")}
               />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {mySentRequests.map((req) => {
+              <div className={focusedBookingId ? "grid grid-cols-1 gap-4" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
+                {visibleSent.map((req) => {
+                  if (!focusedBookingId) return <ServiceWorkspaceLink key={req.id} title={`${req.ride?.origin_name || "Campus"} → ${req.ride?.destination_name || "Campus"}`} subtitle={`${req.seats_requested} seat(s)`} record={lifecycle(req)} onOpen={() => openService(req.id)} />
                   const rideDir = getRideDirection(req.ride?.origin_name, req.ride?.destination_name)
                   const bookedAmount = Number(req.total_price ?? 0)
                   const evalState = evaluateRideBookingState({
@@ -1630,7 +1646,8 @@ export function RidePage() {
               })}
               </div>
             )}
-          </div>
+          </div>}
+          {focusedBookingId && !focused && <EmptyState variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only authorized booking participants can open this workspace." actionLabel="Back to rides" onAction={() => {setActiveTab("manage"); navigate("/ride")}} />}
         </div>
       )}
 

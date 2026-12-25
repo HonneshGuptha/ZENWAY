@@ -7,6 +7,7 @@ import { useRealtimeInvalidation } from "@/hooks/useRealtimeInvalidation"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { StatusBadge } from "@/components/ui/StatusBadge"
+import { isOperationalService, serviceWorkspaceUrl } from "@/utils/serviceWorkspace"
 import { EmptyState } from "@/components/ui/EmptyState"
 import {
   Activity,
@@ -21,11 +22,11 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { pageTransitionVariants } from "@/lib/motion"
-import { formatReadableDateTime } from "@/utils/formatters"
 
 interface UnifiedActivityItem {
   id: string
   service: "rent" | "ride" | "carry"
+  bookingId?: string
   role: "customer" | "provider"
   title: string
   subtitle: string
@@ -154,26 +155,36 @@ export function ActivityPage() {
         })
       }
 
-      // 4. RIDE: as driver
-      const { data: ridesAsDriver } = await supabase
-        .from("rides")
-        .select("id, origin_name, destination_name, departure_time, price_per_seat, status, created_at")
+      // 4. RIDE: as driver — passenger bookings, not unrelated listing IDs.
+      const { data: ridesAsDriver, error: rideListingError } = await supabase
+        .from("rides").select("id, origin_name, destination_name, departure_time, price_per_seat, status, created_at")
         .eq("driver_id", user.id)
+      if (rideListingError) throw rideListingError
 
-      if (ridesAsDriver) {
-        ridesAsDriver.forEach((r: any) => {
+      const driverRideIds = (ridesAsDriver || []).map(r => r.id)
+      if (driverRideIds.length > 0) {
+        const { data: driverBookings, error: driverBookingsError } = await supabase.from("ride_requests")
+          .select(`id, ride_id, seats_requested, total_price, status, payment_status, payment_arrangement, created_at, updated_at,
+            ride:rides(origin_name, destination_name, price_per_seat),
+            passenger:public_profiles!ride_requests_passenger_id_fkey(full_name)`)
+          .in("ride_id", driverRideIds)
+        if (driverBookingsError) throw driverBookingsError
+        for (const r of driverBookings || []) {
+          const ride = ridesAsDriver?.find(item => item.id === r.ride_id)
           list.push({
             id: r.id,
             service: "ride",
             role: "provider",
-            title: `${r.origin_name} → ${r.destination_name} (Driver)`,
-            subtitle: `Departure: ${formatReadableDateTime(r.departure_time)}`,
+            title: `${ride?.origin_name || "Campus"} → ${ride?.destination_name || "Campus"} (Driver)`,
+            subtitle: `${r.seats_requested} seat(s) · ${r.passenger?.full_name || "Passenger"}`,
             status: r.status,
-            amount: r.price_per_seat,
+            paymentStatus: r.payment_status,
+            paymentArrangement: r.payment_arrangement,
+            amount: r.total_price ?? (ride ? ride.price_per_seat * r.seats_requested : null),
             timestamp: r.created_at,
             rawItem: r,
           })
-        })
+        }
       }
 
       // 5. CARRY: as requester
@@ -205,7 +216,7 @@ export function ActivityPage() {
       const { data: carryAsCarrier } = await supabase
         .from("carry_offers")
         .select(`
-          id, status, created_at,
+          id, request_id, status, created_at,
           request:carry_requests!carry_offers_request_id_fkey(item_title, pickup_location, delivery_location, reward_amount, status, payment_status, payment_arrangement, updated_at)
         `)
         .eq("carrier_id", user.id)
@@ -216,6 +227,7 @@ export function ActivityPage() {
             c.status === "accepted" && c.request?.status ? c.request.status : c.status
           list.push({
             id: c.id,
+            bookingId: c.request_id,
             service: "carry",
             role: "provider",
             title: `${c.request?.item_title || "Item Delivery"} (Carrier Offer)`,
@@ -223,8 +235,8 @@ export function ActivityPage() {
               ? `${c.request.pickup_location} → ${c.request.delivery_location}`
               : "Delivery details unavailable",
             status: effectiveStatus,
-            paymentStatus: c.request?.payment_status,
-            paymentArrangement: c.request?.payment_arrangement,
+            paymentStatus: c.status === "accepted" ? c.request?.payment_status : null,
+            paymentArrangement: c.status === "accepted" ? c.request?.payment_arrangement : null,
             settledAt: null,
             amount: c.request?.reward_amount ?? null,
             timestamp: c.created_at,
@@ -270,7 +282,8 @@ export function ActivityPage() {
     logLabel: "ActivityPage",
   })
 
-  const filteredList = activities.filter((item) => {
+  const closedActivities = activities.filter(item => !isOperationalService({ status: item.status, paymentStatus: item.paymentStatus, amount: item.amount }))
+  const filteredList = closedActivities.filter((item) => {
     const matchesService = activeService === "all" || item.service === activeService
     const matchesRole = activeRole === "all" || item.role === activeRole
     return matchesService && matchesRole
@@ -295,7 +308,7 @@ export function ActivityPage() {
             My Exchange Activity
           </h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Track your vehicle bookings, ride shares, and peer delivery milestones in real time.
+            Closed bookings and settled receipts. Current services are available in Rent, Ride and Carry.
           </p>
         </div>
 
@@ -378,11 +391,11 @@ export function ActivityPage() {
           actionLabel="Try Again"
           onAction={() => void fetchAllActivities()}
         />
-      ) : activities.length === 0 ? (
+      ) : closedActivities.length === 0 ? (
         <EmptyState
           variant="no-data"
           title="No exchange activity yet"
-          description="You haven't participated in any vehicle rentals, carpools, or package deliveries yet. Explore campus mobility services below!"
+          description="Finished and settled services will appear here. Continue active bookings in Rent, Ride or Carry."
           actionLabel="Explore Vehicles"
           onAction={() => navigate("/rent")}
           secondaryActionLabel="Browse Rides"
@@ -475,7 +488,7 @@ export function ActivityPage() {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => navigate(`/receipt?service=${item.service}&id=${encodeURIComponent(item.id)}`)}
+                          onClick={() => navigate(`/receipt?service=${item.service}&id=${encodeURIComponent(item.bookingId || item.id)}`)}
                           className="text-xs h-8 gap-1.5 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
                         >
                           <Receipt className="size-3.5" />
@@ -487,7 +500,7 @@ export function ActivityPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => navigate(item.service === "rent" ? `/rent?booking=${encodeURIComponent(item.id)}` : `/${item.service}`)}
+                      onClick={() => navigate(serviceWorkspaceUrl(item.service, item.bookingId || item.id))}
                       className="text-xs h-9 min-h-[44px] sm:min-h-[36px] px-3 gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
                     >
                       <span>View</span>
