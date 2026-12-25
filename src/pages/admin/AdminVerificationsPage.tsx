@@ -178,7 +178,7 @@ export function AdminVerificationsPage() {
 
   // Student ID Tab state
   const [verifications, setVerifications] = React.useState<StudentVerificationRecord[]>([])
-  const [studentStatusFilter, setStudentStatusFilter] = React.useState<"all" | "pending" | "approved" | "rejected">("pending")
+  const [studentStatusFilter, setStudentStatusFilter] = React.useState<"pending" | "approved" | "rejected">("pending")
   const [studentSearchQuery, setStudentSearchQuery] = React.useState("")
   const [previewUrl, setPreviewUrl] = React.useState<string | null>(null)
   const [previewDocTitle, setPreviewDocTitle] = React.useState<string>("")
@@ -190,7 +190,7 @@ export function AdminVerificationsPage() {
 
   // Vehicle Tab state
   const [vehicles, setVehicles] = React.useState<VehicleRecord[]>([])
-  const [vehicleStatusFilter, setVehicleStatusFilter] = React.useState<string>("all")
+  const [vehicleStatusFilter, setVehicleStatusFilter] = React.useState<string>("pending")
   const [selectedVehicle, setSelectedVehicle] = React.useState<VehicleRecord | null>(null)
   const [vRcStatus, setVRcStatus] = React.useState<"pending" | "approved" | "rejected" | "not_required">("pending")
   const [vInsuranceStatus, setVInsuranceStatus] = React.useState<"pending" | "approved" | "rejected" | "not_required">("pending")
@@ -204,6 +204,7 @@ export function AdminVerificationsPage() {
 
   // Renter DL Tab state
   const [renterDls, setRenterDls] = React.useState<RenterDLRecord[]>([])
+  const [renterStatusFilter, setRenterStatusFilter] = React.useState<string>("pending")
   const [selectedDL, setSelectedDL] = React.useState<RenterDLRecord | null>(null)
   const [dlRejectReason, setDlRejectReason] = React.useState("")
   const [dlNotes, setDlNotes] = React.useState("")
@@ -258,7 +259,7 @@ export function AdminVerificationsPage() {
         if (mainTab === "students") {
           // Do not fall back to student-visible table rows after an admin RPC denial.
           const { data, error } = await supabase.rpc("get_admin_verifications", {
-            p_status: studentStatusFilter === "all" ? undefined : studentStatusFilter,
+            p_status: studentStatusFilter,
           })
           if (error) throw error
           if (!cancelled) setVerifications(data || [])
@@ -520,6 +521,8 @@ export function AdminVerificationsPage() {
     }
   }
 
+  const filteredVehicles = vehicles.filter(v => v.document_verification_status === vehicleStatusFilter)
+  const filteredRenterDls = renterDls.filter(dl => dl.status === renterStatusFilter)
   const filteredStudentVerifications = verifications.filter((item) => {
     const q = studentSearchQuery.toLowerCase().trim()
     if (!q) return true
@@ -669,7 +672,7 @@ export function AdminVerificationsPage() {
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
               <div className="flex items-center gap-1 bg-[#18181B] border border-[rgba(255,255,255,0.08)] p-1 rounded-xl">
-                {(["pending", "approved", "rejected", "all"] as const).map((tab) => (
+                {(["pending", "approved", "rejected"] as const).map((tab) => (
                   <button
                     key={tab}
                     type="button"
@@ -830,12 +833,12 @@ export function AdminVerificationsPage() {
                   onChange={(e) => setVehicleStatusFilter(e.target.value)}
                   className="text-xs bg-[#18181B] border border-[rgba(255,255,255,0.12)] rounded-lg px-2.5 py-1.5 text-zinc-200"
                 >
-                  <option value="all">All Statuses</option>
                   <option value="pending">Pending Only</option>
                   <option value="legacy_grandfathered">Legacy Grandfathered</option>
                   <option value="approved">Approved</option>
                   <option value="rejected">Rejected</option>
                   <option value="not_required">Bicycles (Not Required)</option>
+                  <option value="expired">Expired</option>
                 </select>
               </div>
             </div>
@@ -845,7 +848,7 @@ export function AdminVerificationsPage() {
                 <Loader2 className="size-7 text-[#EA2E00] animate-spin" />
                 <span className="text-xs text-zinc-400 font-mono">Loading vehicle compliance records...</span>
               </div>
-            ) : vehicles.length === 0 ? (
+            ) : filteredVehicles.length === 0 ? (
               <div className="min-h-[25vh] flex flex-col items-center justify-center border border-dashed border-[rgba(255,255,255,0.12)] rounded-xl p-8 text-center bg-[#121215]/50">
                 <Car className="size-10 text-zinc-600 mb-2 stroke-[1.5]" />
                 <h3 className="text-sm font-semibold text-[#FAFAFA]">No Vehicle Records</h3>
@@ -853,9 +856,7 @@ export function AdminVerificationsPage() {
               </div>
             ) : (
               <div className="divide-y divide-[rgba(255,255,255,0.06)] rounded-xl border border-[rgba(255,255,255,0.08)] bg-[#121215] overflow-hidden">
-                {vehicles
-                  .filter((v) => vehicleStatusFilter === "all" || v.document_verification_status === vehicleStatusFilter)
-                  .map((v) => (
+                {filteredVehicles.map((v) => (
                     <div key={v.id} className="p-4 hover:bg-[#18181B]/40 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-4">
                       <div className="space-y-1.5">
                         <div className="flex items-center gap-2">
@@ -933,6 +934,14 @@ export function AdminVerificationsPage() {
                 <h3 className="text-sm font-semibold text-[#FAFAFA]">Renter Driving Licences</h3>
                 <p className="text-xs text-zinc-400">Required eligibility credential for renting motorized vehicles</p>
               </div>
+              <select aria-label="Driving licence status" value={renterStatusFilter} onChange={e => setRenterStatusFilter(e.target.value)}
+                className="text-xs bg-[#18181B] border border-white/10 rounded-lg px-2.5 py-2 text-zinc-200">
+                <option value="pending">Pending</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+                <option value="expired">Expired</option>
+                <option value="superseded">Superseded</option>
+              </select>
             </div>
 
             {isLoading ? (
@@ -940,15 +949,15 @@ export function AdminVerificationsPage() {
                 <Loader2 className="size-7 text-[#EA2E00] animate-spin" />
                 <span className="text-xs text-zinc-400 font-mono">Loading driving licence records...</span>
               </div>
-            ) : renterDls.length === 0 ? (
+            ) : filteredRenterDls.length === 0 ? (
               <div className="min-h-[25vh] flex flex-col items-center justify-center border border-dashed border-[rgba(255,255,255,0.12)] rounded-xl p-8 text-center bg-[#121215]/50">
                 <Award className="size-10 text-zinc-600 mb-2 stroke-[1.5]" />
                 <h3 className="text-sm font-semibold text-[#FAFAFA]">No Driving Licences Submitted</h3>
-                <p className="text-xs text-zinc-400 mt-1 max-w-sm">No renter DL records registered in database.</p>
+                <p className="text-xs text-zinc-400 mt-1 max-w-sm">No driving licences matched the selected status.</p>
               </div>
             ) : (
               <div className="divide-y divide-[rgba(255,255,255,0.06)] rounded-xl border border-[rgba(255,255,255,0.08)] bg-[#121215] overflow-hidden">
-                {renterDls.map((dl) => (
+                {filteredRenterDls.map((dl) => (
                   <div key={dl.id} className="p-4 hover:bg-[#18181B]/40 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="space-y-1.5">
                       <div className="flex items-center gap-2">

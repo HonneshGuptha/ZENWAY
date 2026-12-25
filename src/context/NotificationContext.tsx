@@ -150,7 +150,7 @@ function SonnerMascotBridge() {
 
 interface NotificationState {
   history: NotificationRecord[]
-  // The first item is active. The rest wait in arrival order.
+  // Transient presentation contains at most one item; durable history is separate.
   mascots: MascotNotificationItem[]
   hoverPaused: boolean
   kicking: boolean
@@ -200,7 +200,12 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           session.knownIds.add(key)
         }
       }
-      update(state => ({ ...state, history: deduped }))
+      update(state => {
+        const fetchedIds = new Set(deduped.map(n => n.id))
+        const merged = [...deduped, ...state.history.filter(n => !fetchedIds.has(n.id))]
+        merged.sort((a, b) => b.created_at.localeCompare(a.created_at))
+        return { ...state, history: deduplicateNotifications(merged) }
+      })
     } catch (err) {
       console.error("[Notifications] Fetch error:", err)
     }
@@ -238,11 +243,16 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
           for (const key of dedupKeys) {
             session.knownIds.add(key)
           }
-          update(state => ({
-            ...state,
-            history: deduplicateNotifications([newNotif, ...state.history]),
-            mascots: showMascot ? [...state.mascots, newNotif] : state.mascots,
-          }))
+          update(state => {
+            const replacePopup = showMascot && (!state.mascots[0] || newNotif.created_at >= state.mascots[0].created_at)
+            return {
+              ...state,
+              history: deduplicateNotifications([newNotif, ...state.history].sort((a, b) => b.created_at.localeCompare(a.created_at))),
+              mascots: replacePopup ? [newNotif] : state.mascots,
+              hoverPaused: replacePopup ? false : state.hoverPaused,
+              kicking: replacePopup ? false : state.kicking,
+            }
+          })
         }
       )
       .on(
@@ -314,7 +324,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     }
   }, [userId, update])
 
-  // Explicit mascot notification queueing
+  // Latest-wins transient presentation (no popup backlog)
   const queueMascotNotification = React.useCallback((notif: MascotNotificationItem) => {
     if (!userId || (notif.user_id !== userId && notif.user_id !== "local")) return
     // Deduplication check by ID
@@ -335,7 +345,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     session.recentMessages.set(dedupeKey, now)
     session.knownIds.add(notif.id)
 
-    update(state => ({ ...state, mascots: [...state.mascots, notif] }))
+    update(state => ({ ...state, mascots: [notif], kicking: false, hoverPaused: false }))
   }, [userId, session, update])
 
   // Clean explicit helper for local action confirmations
@@ -377,11 +387,10 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 
   const dismissActiveNotification = React.useCallback(() => {
     if (!activeNotification) return
-    void markAsRead(activeNotification.id)
     update(state => state.mascots[0] === activeNotification
-      ? { ...state, mascots: state.mascots.slice(1), kicking: false, hoverPaused: false }
+      ? { ...state, mascots: [], kicking: false, hoverPaused: false }
       : state)
-  }, [activeNotification, markAsRead, update])
+  }, [activeNotification, update])
 
   const value = React.useMemo(
     () => ({

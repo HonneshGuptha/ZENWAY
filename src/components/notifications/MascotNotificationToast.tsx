@@ -136,7 +136,7 @@ export function MascotNotificationToast() {
       else if (type.includes("carry")) navigate("/carry")
       else navigate("/activity")
     }
-    triggerKickDismiss()
+    dismissActiveNotification()
   }
 
   // Animation variants
@@ -239,6 +239,13 @@ export function MascotNotificationToast() {
           variants={cardVariants}
           initial="initial"
           animate={isKicking ? "kickExit" : "animate"}
+          drag="x"
+          dragConstraints={{ left: 0, right: 0 }}
+          dragElastic={0.55}
+          onDragEnd={(_, info) => {
+            if (Math.abs(info.offset.x) >= 65 || Math.abs(info.velocity.x) >= 700) dismissActiveNotification()
+          }}
+          style={{ touchAction: "pan-y" }}
           onMouseEnter={() => setIsHoverPaused(true)}
           onMouseLeave={() => setIsHoverPaused(false)}
           onFocus={() => setIsHoverPaused(true)}
@@ -304,7 +311,7 @@ export function MascotNotificationToast() {
             {/* Dismiss Button */}
             <button
               type="button"
-              onClick={triggerKickDismiss}
+              onClick={dismissActiveNotification}
               aria-label="Dismiss notification"
               className="size-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >

@@ -61,7 +61,16 @@ export interface CampusLocation {
   category?: "academic" | "hostel" | "transit" | "gate" | "general"
 }
 
+// Approximate RTC campus reference point, not a verified building or gate.
+export const RTC_CAMPUS_LOCATION: CampusLocation = {
+  name: "MSRUAS Peenya RTC Campus",
+  lat: 13.019621,
+  lng: 77.508457,
+  category: "academic",
+}
+
 export const CAMPUS_LANDMARKS: CampusLocation[] = [
+  RTC_CAMPUS_LOCATION,
   { name: "MSRUAS Main Gate (New BEL Road)", lat: 13.0298, lng: 77.5658, category: "gate" },
   { name: "Faculty of Engineering & Tech (FET)", lat: 13.0315, lng: 77.5640, category: "academic" },
   { name: "MSRUAS Central Library", lat: 13.0308, lng: 77.5645, category: "academic" },
@@ -70,6 +79,5 @@ export const CAMPUS_LANDMARKS: CampusLocation[] = [
   { name: "Mathikere Bus Stand & Junction", lat: 13.0335, lng: 77.5585, category: "transit" },
   { name: "Yeshwanthpur Metro Station", lat: 13.0235, lng: 77.5503, category: "transit" },
   { name: "MSRIT Campus Connect Gate", lat: 13.0301, lng: 77.5635, category: "gate" },
-  { name: "Peenya Campus Block", lat: 13.0280, lng: 77.5180, category: "academic" },
   { name: "Hebbal Flyover Junction", lat: 13.0358, lng: 77.5970, category: "transit" },
 ]

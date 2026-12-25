@@ -142,14 +142,19 @@ interface RentalRequestItem {
 export function RentPage() {
   const { user, profile, isVerified } = useAuth()
   const userId = user?.id
-  const { navigate } = useRouter()
+  const { navigate, queryParams } = useRouter()
+  const focusedBookingId = queryParams.get("booking")
 
-  const [activeTab, setActiveTab] = React.useState<"browse" | "manage">("browse")
+  const [activeTab, setActiveTab] = React.useState<"browse" | "owner" | "renter">("browse")
   const [bookingClock, setBookingClock] = React.useState(Date.now)
   const [vehicles, setVehicles] = React.useState<VehicleWithDetails[]>([])
   const [ownedVehicles, setOwnedVehicles] = React.useState<Pick<VehicleWithDetails, "id" | "title" | "status">[]>([])
   const [incomingRequests, setIncomingRequests] = React.useState<RentalRequestItem[]>([])
   const [mySentRequests, setMySentRequests] = React.useState<RentalRequestItem[]>([])
+  const operationalStatuses = ["pending", "accepted", "active"]
+  const visibleIncoming = incomingRequests.filter(req => focusedBookingId ? req.id === focusedBookingId : operationalStatuses.includes(req.status))
+  const visibleSent = mySentRequests.filter(req => focusedBookingId ? req.id === focusedBookingId : operationalStatuses.includes(req.status))
+  const displayedTab = focusedBookingId ? "detail" : activeTab
   const [isLoading, setIsLoading] = React.useState(true)
   const [fetchError, setFetchError] = React.useState<string | null>(null)
   const [actionLoadingId, setActionLoadingId] = React.useState<string | null>(null)
@@ -368,8 +373,8 @@ export function RentPage() {
 
   useRealtimeInvalidation({
     enabled: Boolean(userId && isVerified),
-    topic: activeTab === "browse" ? "rent-browse" : `rent-manage:${userId ?? ""}`,
-    onRefresh: activeTab === "browse" ? () => fetchVehicles(true) : fetchUserRentals,
+    topic: displayedTab === "browse" ? "rent-browse" : `rent-manage:${userId ?? ""}`,
+    onRefresh: displayedTab === "browse" ? () => fetchVehicles(true) : fetchUserRentals,
     cleanupScope: "rent",
     logLabel: "RentPage",
   })
@@ -566,7 +571,7 @@ export function RentPage() {
       setStartDate("")
       setEndDate("")
       await fetchUserRentals()
-      setActiveTab("manage")
+      setActiveTab("renter")
     } catch (rpcErr: unknown) {
       console.error("[RentPage] Booking request error:", rpcErr)
       const message = rpcErr instanceof Error ? rpcErr.message : "Failed to submit booking request."
@@ -772,14 +777,14 @@ export function RentPage() {
     if (match && match.status === "completed" && Number(match.total_price ?? 0) > 0 && (match.payment_status === "pending" || match.payment_status === "reported_paid" || !match.payment_status)) {
       hasCheckedPaymentResumeRef.current = true
       queueMicrotask(() => {
-        setActiveTab("manage")
+        navigate(`/rent?booking=${encodeURIComponent(match.id)}`, { replace: true })
         handleOpenRenterUPI(match)
       })
     } else if (mySentRequests.length > 0) {
       clearPendingPaymentIntent(user.id, "rent", pendingId)
       hasCheckedPaymentResumeRef.current = true
     }
-  }, [isLoading, isVerified, mySentRequests, showUPI, user?.id])
+  }, [isLoading, isVerified, mySentRequests, showUPI, user?.id, navigate])
 
   // Submit Review
   const handleSubmitReview = async (e: React.FormEvent) => {
@@ -849,7 +854,7 @@ export function RentPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          {user && (
+          {user && !focusedBookingId && (
             <Button
               onClick={() => setIsListModalOpen(true)}
               className="gap-1.5 text-xs font-semibold cursor-pointer shadow-xs"
@@ -862,50 +867,34 @@ export function RentPage() {
       </div>
 
       {/* Main Tab Controls */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl">
-          <button
-            type="button"
-            onClick={() => setActiveTab("browse")}
-            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-              activeTab === "browse"
-                ? "bg-card text-foreground shadow-xs font-bold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Available Vehicles ({filteredVehicles.length})
-          </button>
-          {user && (
-            <button
-              type="button"
-              onClick={() => setActiveTab("manage")}
-              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "manage"
-                  ? "bg-card text-foreground shadow-xs font-bold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              My Fleet & Bookings ({incomingRequests.length + mySentRequests.length})
-            </button>
+      {focusedBookingId ? (
+        <Button type="button" variant="ghost" className="self-start" onClick={() => navigate("/activity")}>← Back to Activity</Button>
+      ) : (
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="grid grid-cols-3 gap-1 bg-muted/60 p-1 rounded-xl">
+            {([
+              ["browse", "Browse"],
+              ...(user ? [["owner", "My Vehicles"], ["renter", "My Rentals"]] : []),
+            ] as const).map(([tab, label]) => (
+              <button key={tab} type="button" aria-pressed={activeTab === tab}
+                onClick={() => setActiveTab(tab as "browse" | "owner" | "renter")}
+                className={`px-2 sm:px-4 min-h-11 rounded-lg text-xs font-semibold transition-colors ${activeTab === tab ? "bg-card shadow-xs text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {activeTab === "browse" && (
+            <div className="relative w-full sm:w-64">
+              <Input type="search" placeholder="Search by vehicle or location..." value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)} className="pl-8.5 h-10 text-xs" />
+              <Search className="size-3.5 text-muted-foreground absolute left-2.5 top-3 pointer-events-none" />
+            </div>
           )}
         </div>
-
-        {activeTab === "browse" && (
-          <div className="relative w-full sm:w-64">
-            <Input
-              type="search"
-              placeholder="Search by vehicle or location..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-8.5 h-9 text-xs"
-            />
-            <Search className="size-3.5 text-muted-foreground absolute left-2.5 top-2.5 pointer-events-none" />
-          </div>
-        )}
-      </div>
+      )}
 
       {/* BROWSE TAB CONTENT */}
-      {activeTab === "browse" && (
+      {displayedTab === "browse" && (
         <div className="space-y-4">
           {/* Type Filter Pills */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
@@ -1138,13 +1127,13 @@ export function RentPage() {
       )}
 
       {/* MANAGE TAB CONTENT */}
-      {activeTab === "manage" && (
+      {displayedTab !== "browse" && (
         <div className="space-y-8">
-          {ownedVehicles.some((vehicle) => vehicle.status === "paused") && (
-            <section className="space-y-3" aria-label="Paused vehicles">
-              <h2 className="text-base font-semibold">Paused Vehicles</h2>
+          {displayedTab === "owner" && ownedVehicles.some(vehicle => vehicle.status !== "archived") && (
+            <section className="space-y-3" aria-label="My listed vehicles">
+              <h2 className="text-base font-semibold">My Listings</h2>
               <p className="text-sm text-muted-foreground">Relist a vehicle when you are ready to take new requests.</p>
-              {ownedVehicles.filter((vehicle) => vehicle.status === "paused").map((vehicle) => (
+              {ownedVehicles.filter((vehicle) => vehicle.status !== "archived").map((vehicle) => (
                 <div key={vehicle.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
                   <div className="min-w-0">
                     <span className="text-sm font-medium">{vehicle.title}</span>
@@ -1152,7 +1141,7 @@ export function RentPage() {
                       <p className="text-xs text-muted-foreground font-mono">Listing ID: {vehicle.id.slice(0, 8)}</p>
                     )}
                   </div>
-                  <Button
+                  {vehicle.status === "paused" ? <Button
                     type="button"
                     size="sm"
                     variant="outline"
@@ -1160,20 +1149,20 @@ export function RentPage() {
                     onClick={() => void handleRelistVehicle(vehicle.id)}
                   >
                     {actionLoadingId === vehicle.id ? "Relisting…" : "Relist"}
-                  </Button>
+                  </Button> : <Badge variant="outline">Listed</Badge>}
                 </div>
               ))}
             </section>
           )}
 
           {/* Incoming Requests on My Vehicles */}
-          <div className="space-y-4">
+          {(displayedTab === "owner" || (displayedTab === "detail" && visibleIncoming.length > 0)) && <div className="space-y-4">
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
               <KeyRound className="size-4 text-primary" />
               <span>Incoming Rental Requests (My Vehicles)</span>
             </h2>
 
-            {incomingRequests.length === 0 ? (
+            {visibleIncoming.length === 0 ? (
               <EmptyState
                 variant="no-data"
                 title="No incoming rental requests"
@@ -1183,7 +1172,7 @@ export function RentPage() {
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {incomingRequests.map((req) => {
+                {visibleIncoming.map((req) => {
                   const listingPaused = ownedVehicles.some((vehicle) => vehicle.id === req.vehicle_id && vehicle.status === "paused")
                   const bookedAmount = Number(req.total_price ?? 0)
                   const evalState = evaluateRentalBookingState({
@@ -1340,16 +1329,16 @@ export function RentPage() {
                 })}
               </div>
             )}
-          </div>
+          </div>}
 
           {/* My Sent Requests */}
-          <div className="space-y-4">
+          {(displayedTab === "renter" || (displayedTab === "detail" && visibleSent.length > 0)) && <div className="space-y-4">
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
               <Calendar className="size-4 text-primary" />
               <span>My Vehicle Reservations</span>
             </h2>
 
-            {mySentRequests.length === 0 ? (
+            {visibleSent.length === 0 ? (
               <EmptyState
                 variant="no-data"
                 title="No active reservations"
@@ -1359,7 +1348,7 @@ export function RentPage() {
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {mySentRequests.map((req) => {
+                {visibleSent.map((req) => {
                   const bookedAmount = Number(req.total_price ?? 0)
                   const evalState = evaluateRentalBookingState({
                     status: req.status,
@@ -1519,7 +1508,11 @@ export function RentPage() {
                 })}
               </div>
             )}
-          </div>
+          </div>}
+          {displayedTab === "detail" && visibleIncoming.length === 0 && visibleSent.length === 0 && (
+            <EmptyState variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only bookings associated with your account can be opened." actionLabel="Back to Activity" onAction={() => navigate("/activity")} />
+          )}
+          {displayedTab !== "detail" && <Button variant="ghost" onClick={() => navigate("/activity")}>View booking history in Activity</Button>}
         </div>
       )}
 

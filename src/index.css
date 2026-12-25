@@ -83,7 +83,7 @@
   --sidebar-ring: #EA2E00;
 }
 
-.dark {
+.dark, body:has(.admin-route-shell) {
   /* ZENWAY Brand Tokens: Dark Commute */
   --bg-canvas: #18181B;
   --bg-surface: #222226;
@@ -254,4 +254,21 @@ body {
   html {
     @apply font-sans;
   }
+}
+
+/* Admin routes and their top-level portal dialogs stay obsidian throughout
+ * loading/navigation, without altering the student's saved theme preference. */
+.admin-route-shell, body:has(.admin-route-shell) {
+  --background: #09090B;
+  --bg-canvas: #09090B;
+  --card: #121215;
+  --popover: #121215;
+  --bg-surface: #121215;
+  --muted: #1C1C21;
+  --secondary: #1C1C21;
+  --bg-surface-muted: #1C1C21;
+  color-scheme: dark;
+}
+body:has(.admin-route-shell) {
+  background: #09090B;
 }

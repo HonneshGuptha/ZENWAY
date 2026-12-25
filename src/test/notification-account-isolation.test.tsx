@@ -84,7 +84,7 @@ it.each(["success", "failure"])("isolates A → sign out → B with delayed B hi
       accountA.queueMascotNotification(notification("A", "A-active"))
       accountA.queueMascotNotification(notification("A", "A-queued"))
     })
-    expect(current.activeMascotNotification?.id).toBe("A-active")
+    expect(current.activeMascotNotification?.id).toBe("A-queued")
     const lateInsert = inserts.get("user_id=eq.A")!
 
     await switchUser(null)
@@ -112,13 +112,15 @@ it.each(["success", "failure"])("isolates A → sign out → B with delayed B hi
 
     const insertB = inserts.get("user_id=eq.B")!
     act(() => {
-      insertB({ new: notification("B", "B-first") })
-      insertB({ new: notification("B", "B-next") })
+      insertB({ new: { ...notification("B", "B-first"), created_at: "2026-12-25T10:00:00Z" } })
+      insertB({ new: { ...notification("B", "B-next"), created_at: "2026-12-25T10:00:02Z" } })
+      insertB({ new: { ...notification("B", "B-delayed"), created_at: "2026-12-25T10:00:01Z" } })
     })
-    expect(current.activeMascotNotification?.id).toBe("B-first")
-    act(() => current.dismissActiveNotification())
     expect(current.activeMascotNotification?.id).toBe("B-next")
+    expect(current.notifications.map(n => n.id)).toEqual(expect.arrayContaining(["B-first", "B-next", "B-delayed"]))
+    const unreadBeforeDismiss = current.unreadCount
     act(() => current.dismissActiveNotification())
+    expect(current.unreadCount).toBe(unreadBeforeDismiss)
     expect(current.activeMascotNotification).toBeNull()
     for (const snapshot of snapshots.filter(s => s.user !== "A")) {
       expect(snapshot.ids.every(id => id.startsWith("B-"))).toBe(true)

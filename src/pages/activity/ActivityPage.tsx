@@ -487,7 +487,7 @@ export function ActivityPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => navigate(`/${item.service}`)}
+                      onClick={() => navigate(item.service === "rent" ? `/rent?booking=${encodeURIComponent(item.id)}` : `/${item.service}`)}
                       className="text-xs h-9 min-h-[44px] sm:min-h-[36px] px-3 gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
                     >
                       <span>View</span>

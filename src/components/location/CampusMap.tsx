@@ -3,7 +3,7 @@ import L from "leaflet"
 import { Compass, Navigation } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { calculateRoute, type RouteResult } from "@/lib/routing"
-import { type CampusLocation } from "@/constants/campus"
+import { RTC_CAMPUS_LOCATION, type CampusLocation } from "@/constants/campus"
 
 export type { CampusLocation }
 
@@ -21,8 +21,8 @@ interface CampusMapProps {
 }
 
 export function CampusMap({
-  initialLat = 13.0304,
-  initialLng = 77.5649,
+  initialLat = RTC_CAMPUS_LOCATION.lat,
+  initialLng = RTC_CAMPUS_LOCATION.lng,
   zoom = 15,
   interactive = true,
   selectedLocation,
@@ -59,23 +59,27 @@ export function CampusMap({
     markersLayerRef.current = markersLayer
     mapInstanceRef.current = map
 
-    if (interactive && onLocationSelect) {
-      map.on("click", (e: L.LeafletMouseEvent) => {
-        onLocationSelect({
-          name: `Pin: ${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`,
-          lat: e.latlng.lat,
-          lng: e.latlng.lng,
-          category: "general",
-        })
-      })
-    }
-
     return () => {
       map.remove()
       mapInstanceRef.current = null
       markersLayerRef.current = null
       routePolylineRef.current = null
     }
+  }, [initialLat, initialLng, zoom, interactive])
+
+  React.useEffect(() => {
+    const map = mapInstanceRef.current
+    if (!map || !interactive || !onLocationSelect) return
+    const onClick = (e: L.LeafletMouseEvent) => {
+      onLocationSelect({
+        name: `Pin: ${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)}`,
+        lat: e.latlng.lat,
+        lng: e.latlng.lng,
+        category: "general",
+      })
+    }
+    map.on("click", onClick)
+    return () => { map.off("click", onClick) }
   }, [initialLat, initialLng, zoom, interactive, onLocationSelect])
 
   // Update Markers & Route
@@ -104,12 +108,22 @@ export function CampusMap({
         iconAnchor: [14, 14],
       })
 
+    const popup = (name: string, description: string) => {
+      const container = document.createElement("div")
+      const title = document.createElement("strong")
+      title.textContent = name
+      const detail = document.createElement("div")
+      detail.textContent = description
+      container.append(title, detail)
+      return container
+    }
+
     // Selected (Origin / Pickup) Marker
     if (selectedLocation) {
       const marker = L.marker([selectedLocation.lat, selectedLocation.lng], {
         icon: createCustomIcon("#2563eb", "A"),
       }).addTo(markersLayer)
-      marker.bindPopup(`<b>${selectedLocation.name}</b><br/><span style="font-size: 10px;">Pickup / Origin</span>`)
+      marker.bindPopup(popup(selectedLocation.name, "Pickup / Origin"))
     }
 
     // Destination Marker
@@ -117,7 +131,7 @@ export function CampusMap({
       const destMarker = L.marker([destinationLocation.lat, destinationLocation.lng], {
         icon: createCustomIcon("#16a34a", "B"),
       }).addTo(markersLayer)
-      destMarker.bindPopup(`<b>${destinationLocation.name}</b><br/><span style="font-size: 10px;">Drop-off / Destination</span>`)
+      destMarker.bindPopup(popup(destinationLocation.name, "Drop-off / Destination"))
     }
 
     // Draw Route Polyline with Real Routing Engine
@@ -151,13 +165,13 @@ export function CampusMap({
     return () => {
       cancelled = true
     }
-  }, [selectedLocation, destinationLocation, showRoute])
+  }, [initialLat, initialLng, zoom, interactive, selectedLocation, destinationLocation, showRoute])
 
   const effectiveRouteInfo = (showRoute && selectedLocation && destinationLocation) ? routeInfo : null
 
   const handleCenterCampus = () => {
     if (mapInstanceRef.current) {
-      mapInstanceRef.current.setView([13.0304, 77.5649], 15)
+      mapInstanceRef.current.setView([RTC_CAMPUS_LOCATION.lat, RTC_CAMPUS_LOCATION.lng], 15)
     }
   }
 
@@ -184,7 +198,7 @@ export function CampusMap({
             title="Center on Campus"
           >
             <Compass className="size-3.5 text-primary" />
-            <span className="hidden sm:inline">MSRUAS Campus</span>
+            <span className="hidden sm:inline">Peenya RTC</span>
           </Button>
         </div>
       )}
