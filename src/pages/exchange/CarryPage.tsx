@@ -65,7 +65,7 @@ import {
   confirmCarryDelivery,
   confirmCarryPaymentReceived,
   evaluateCarryDeliveryState,
-  markCarryInTransit,
+  confirmCarryPickup,
   reportCarryPaymentSent,
 } from "@/services/carryDeliveryService"
 
@@ -85,6 +85,7 @@ interface CarryRequestWithDetails {
   reward_amount: number
   pickup_photo_path: string | null
   status: "open" | "accepted" | "in_transit" | "delivered" | "cancelled"
+  pickup_handed_over_at?: string | null
   requester_confirmed_at?: string | null
   carrier_confirmed_at?: string | null
   payment_status?: string | null
@@ -118,6 +119,7 @@ interface CarryOfferItem {
     status: string
     requester_id?: string
     assigned_carrier_id?: string | null
+    pickup_handed_over_at?: string | null
     requester_confirmed_at?: string | null
     carrier_confirmed_at?: string | null
     payment_status?: string | null
@@ -280,7 +282,7 @@ export function CarryPage() {
             id, requester_id, assigned_carrier_id, accepted_offer_id, item_title,
             item_description, item_size, pickup_location, delivery_location,
             needed_by, reward_amount, pickup_photo_path, status,
-            requester_confirmed_at, carrier_confirmed_at, payment_status, payment_arrangement, created_at, updated_at,
+            pickup_handed_over_at, requester_confirmed_at, carrier_confirmed_at, payment_status, payment_arrangement, created_at, updated_at,
             carrier:public_profiles!carry_requests_assigned_carrier_id_fkey(full_name, upi_id)
           `)
           .eq("requester_id", user.id)
@@ -291,7 +293,7 @@ export function CarryPage() {
             id, request_id, carrier_id, message, proposed_delivery_time, status, created_at,
             request:carry_requests!carry_offers_request_id_fkey(
               item_title, pickup_location, delivery_location, reward_amount, status,
-              requester_id, assigned_carrier_id, requester_confirmed_at, carrier_confirmed_at, payment_status, payment_arrangement, updated_at
+              requester_id, assigned_carrier_id, pickup_handed_over_at, requester_confirmed_at, carrier_confirmed_at, payment_status, payment_arrangement, updated_at
             ),
             carrier:public_profiles!carry_offers_carrier_id_fkey(full_name, university_name)
           `)
@@ -492,14 +494,14 @@ export function CarryPage() {
     }
   }
 
-  // Update Status: In Transit (Assigned Carrier only)
-  const handleMarkInTransit = async (requestId: string) => {
+  // Sender handover, then assigned-carrier pickup; server locks and authorizes the transition.
+  const handleConfirmPickup = async (requestId: string) => {
     if (actionLoadingIdRef.current) return
     try {
       actionLoadingIdRef.current = requestId
       setActionLoadingId(requestId)
-      await markCarryInTransit(requestId)
-      toast.success("Package marked in-transit.")
+      const inTransit = await confirmCarryPickup(requestId)
+      toast.success(inTransit ? "Pickup confirmed. Package is in transit." : "Handover confirmed. Waiting for carrier.")
       await fetchUserCarryData()
     } catch (err: any) {
       console.error("[CarryPage] In-transit error:", err)
@@ -955,6 +957,7 @@ export function CarryPage() {
                   if (!focusedBookingId && req.status !== "open") return <ServiceWorkspaceLink key={req.id} title={req.item_title} subtitle={`${req.pickup_location} → ${req.delivery_location} · ₹${req.reward_amount}`} record={lifecycle(req)} onOpen={() => openService(req.id)} />
                   const evalState = evaluateCarryDeliveryState({
                     requestStatus: req.status,
+                    pickupHandedOverAt: req.pickup_handed_over_at,
                     requesterConfirmedAt: req.requester_confirmed_at,
                     carrierConfirmedAt: req.carrier_confirmed_at,
                     paymentStatus: req.payment_status,
@@ -1007,8 +1010,13 @@ export function CarryPage() {
                       {req.status === "accepted" && (
                         <div className="flex items-center gap-2 flex-wrap">
                           <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
-                            Awaiting Carrier Pickup
+                            {req.pickup_handed_over_at ? "Waiting for carrier confirmation" : "Awaiting package handover"}
                           </Badge>
+                          {isVerified && !req.pickup_handed_over_at && (
+                            <Button size="sm" disabled={actionLoadingId === req.id} onClick={() => handleConfirmPickup(req.id)}>
+                              Confirm package handover
+                            </Button>
+                          )}
                           <Button
                             variant="outline"
                             size="sm"
@@ -1167,6 +1175,7 @@ export function CarryPage() {
                   const evalState = evaluateCarryDeliveryState({
                     requestStatus: offer.request?.status,
                     offerStatus: offer.status,
+                    pickupHandedOverAt: offer.request?.pickup_handed_over_at,
                     requesterConfirmedAt: offer.request?.requester_confirmed_at,
                     carrierConfirmedAt: offer.request?.carrier_confirmed_at,
                     paymentStatus: offer.request?.payment_status,
@@ -1209,15 +1218,15 @@ export function CarryPage() {
                     </CardContent>
                     {offer.status === "accepted" && (
                       <CardFooter className="p-4 pt-2 border-t border-border/60 flex items-center justify-end gap-2 flex-wrap">
-                        {evalState.canMarkInTransit && (
+                        {isVerified && evalState.canMarkInTransit && (
                           <Button
                             size="sm"
                             disabled={actionLoadingId === offer.request_id}
-                            onClick={() => handleMarkInTransit(offer.request_id)}
+                            onClick={() => handleConfirmPickup(offer.request_id)}
                             className="text-xs h-7 cursor-pointer gap-1.5"
                           >
                             {actionLoadingId === offer.request_id && <Loader2 className="size-3 animate-spin" />}
-                            <span>Mark In-Transit</span>
+                            <span>Confirm pickup & start delivery</span>
                           </Button>
                         )}
                         {evalState.canConfirmDelivery && (

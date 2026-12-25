@@ -52,6 +52,7 @@ export interface CarryDeliveryEvaluation {
 export function evaluateCarryDeliveryState(params: {
   requestStatus?: string | null
   offerStatus?: string | null
+  pickupHandedOverAt?: string | null
   requesterConfirmedAt?: string | null
   carrierConfirmedAt?: string | null
   paymentStatus?: string | null
@@ -61,6 +62,7 @@ export function evaluateCarryDeliveryState(params: {
   const {
     requestStatus = "open",
     offerStatus = "accepted",
+    pickupHandedOverAt,
     requesterConfirmedAt,
     carrierConfirmedAt,
     paymentStatus = "pending",
@@ -158,7 +160,7 @@ export function evaluateCarryDeliveryState(params: {
     return {
       stage: "accepted_awaiting_pickup",
       displayStatus: "accepted",
-      canMarkInTransit: userRole === "carrier",
+      canMarkInTransit: userRole === "carrier" && Boolean(pickupHandedOverAt),
       canConfirmDelivery: false,
       isAwaitingPeerConfirmation: false,
       userHasConfirmed: false,
@@ -168,8 +170,8 @@ export function evaluateCarryDeliveryState(params: {
       ...baseNoPayment,
       helperText:
         userRole === "carrier"
-          ? "Offer accepted. Collect the package and mark In-Transit when you pick it up."
-          : "Carrier assigned. Waiting for carrier to pick up the package and mark In-Transit.",
+          ? pickupHandedOverAt ? "Sender confirmed handover. Confirm you received the package to start delivery." : "Waiting for sender to confirm package handover."
+          : pickupHandedOverAt ? "Handover confirmed. Waiting for carrier to confirm pickup." : "Confirm handover only after giving the package to the assigned carrier.",
     }
   }
 
@@ -348,19 +350,16 @@ export function evaluateCarryDeliveryState(params: {
   }
 }
 
-/**
- * Transitions an accepted carry request to in_transit.
- * Enforced by DB RLS and trigger to permit only the assigned carrier.
- */
-export async function markCarryInTransit(requestId: string): Promise<void> {
-  const { error } = await supabase
-    .from("carry_requests")
-    .update({ status: "in_transit" })
-    .eq("id", requestId)
+/** Confirms physical handover in the server-authorized participant order. */
+export async function confirmCarryPickup(requestId: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc("confirm_carry_pickup", { p_request_id: requestId })
+  if (error) throw new Error(error.message || "Failed to confirm pickup.")
+  if (typeof data !== "boolean") throw new Error("Pickup confirmation was not acknowledged.")
+  return data
+}
 
-  if (error) {
-    throw new Error(error.message || "Failed to mark package in-transit.")
-  }
+export async function markCarryInTransit(requestId: string): Promise<void> {
+  if (!await confirmCarryPickup(requestId)) throw new Error("Sender handover is still pending.")
 }
 
 /**

@@ -265,6 +265,7 @@ export type Database = {
           needed_by: string
           payment_arrangement: string | null
           payment_status: string | null
+          pickup_handed_over_at: string | null
           pickup_lat: number | null
           pickup_lng: number | null
           pickup_location: string
@@ -1387,6 +1388,7 @@ export type Database = {
         }
         Returns: Json
       }
+      confirm_carry_pickup: { Args: { p_request_id: string }; Returns: boolean }
       accept_carry_offer: { Args: { p_offer_id: string }; Returns: undefined }
       claim_student_walkthrough: { Args: never; Returns: boolean }
       relist_rental_vehicle: {
