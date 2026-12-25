@@ -129,6 +129,23 @@ it.each(["success", "failure"])("isolates A → sign out → B with delayed B hi
     act(() => current.dismissActiveNotification())
     expect(current.unreadCount).toBe(unreadBeforeDismiss)
     expect(current.activeMascotNotification).toBeNull()
+    // Burst larger than the initial history query limit, delivered out of order.
+    const burst = Array.from({length: 100}, (_, i) => ({
+      ...notification("B", `B-burst-${i}`),
+      created_at: new Date(Date.UTC(2026, 11, 25, 11, 0, i)).toISOString(),
+    }))
+    act(() => {
+      insertB({new: burst[99]})
+      for (const item of burst.slice(0, 99).reverse()) insertB({new: item})
+    })
+    expect(current.activeMascotNotification?.id).toBe("B-burst-99")
+    expect(current.notifications.filter(n => n.id.startsWith("B-burst-"))).toHaveLength(100)
+    act(() => current.dismissActiveNotification())
+    act(() => insertB({new: {...notification("B", "B-late-after-dismiss"), created_at: burst[12].created_at}}))
+    expect(current.activeMascotNotification).toBeNull()
+    expect(current.notifications.some(n => n.id === "B-late-after-dismiss")).toBe(true)
+    act(() => insertB({new: {...notification("B", "B-future"), created_at: "2026-12-25T12:00:00.000Z"}}))
+    expect(current.activeMascotNotification?.id).toBe("B-future")
     for (const snapshot of snapshots.filter(s => s.user !== "A")) {
       expect(snapshot.ids.every(id => id.startsWith("B-"))).toBe(true)
       expect(snapshot.count).toBeLessThanOrEqual(snapshot.ids.length)

@@ -5,8 +5,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { AdminVerificationsPage } from "@/pages/admin/AdminVerificationsPage"
 
 const mock = vi.hoisted(() => ({
-  rpc: vi.fn(), from: vi.fn(),
+  rpc: vi.fn(), from: vi.fn(), invalidate: null as null | (() => void),
   pending: [] as { name: string; status?: string; resolve: (value: unknown) => void }[],
+}))
+vi.mock("@/hooks/useRealtimeInvalidation", () => ({
+  useRealtimeInvalidation: (options: { topic: string; enabled: boolean; onRefresh: () => void }) => {
+    if (options.enabled && options.topic === "admin-verification-queue") mock.invalidate = options.onRefresh
+  },
 }))
 vi.mock("@/lib/supabase", () => ({ supabase: { rpc: mock.rpc, from: mock.from } }))
 vi.mock("@/components/admin/AdminShell", () => ({ AdminShell: ({ children }: { children: ReactNode }) => <main>{children}</main> }))
@@ -88,4 +93,19 @@ it("never presents RLS-filtered licence rows as the admin queue after elevation 
   await settle(2,false)
   expect(container.textContent).toContain("Verification queue unavailable")
   expect(container.querySelector('[role="alert"]')).not.toBeNull()
+})
+
+it("moves externally approved records out of pending and retrieves them in Approved", async () => {
+  await settle(0, [row("Remote Decision")])
+  expect(container.textContent).toContain("Remote Decision")
+  expect(mock.invalidate).not.toBeNull()
+  await act(async () => mock.invalidate?.())
+  expect(mock.pending[1].status).toBe("pending")
+  expect(container.textContent).not.toContain("Remote Decision")
+  await settle(1, [])
+  expect(container.textContent).not.toContain("Remote Decision")
+  await click("approved")
+  expect(mock.pending[2].status).toBe("approved")
+  await settle(2, [row("Remote Decision", "approved")])
+  expect(container.textContent).toContain("Remote Decision")
 })

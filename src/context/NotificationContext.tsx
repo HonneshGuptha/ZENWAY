@@ -155,10 +155,12 @@ interface NotificationState {
   mascots: MascotNotificationItem[]
   hoverPaused: boolean
   kicking: boolean
+  // Monotonic watermark survives dismissal; late server events remain history-only.
+  latestRealtimeAt: string | null
 }
 
 function emptyNotifications(): NotificationState {
-  return { history: [], mascots: [], hoverPaused: false, kicking: false }
+  return { history: [], mascots: [], hoverPaused: false, kicking: false, latestRealtimeAt: null }
 }
 
 export function NotificationProvider({ children }: { children: React.ReactNode }) {
@@ -245,10 +247,12 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
             session.knownIds.add(key)
           }
           update(state => {
-            const replacePopup = showMascot && (!state.mascots[0] || newNotif.created_at >= state.mascots[0].created_at)
+            const isNewest = state.latestRealtimeAt === null || newNotif.created_at >= state.latestRealtimeAt
+            const replacePopup = showMascot && isNewest && (!state.mascots[0] || newNotif.created_at >= state.mascots[0].created_at)
             return {
               ...state,
               history: deduplicateNotifications([newNotif, ...state.history].sort((a, b) => b.created_at.localeCompare(a.created_at))),
+              latestRealtimeAt: isNewest ? newNotif.created_at : state.latestRealtimeAt,
               mascots: replacePopup ? [newNotif] : state.mascots,
               hoverPaused: replacePopup ? false : state.hoverPaused,
               kicking: replacePopup ? false : state.kicking,

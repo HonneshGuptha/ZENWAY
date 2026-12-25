@@ -37,6 +37,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { pageTransitionVariants } from "@/lib/motion"
+import { useRealtimeInvalidation } from "@/hooks/useRealtimeInvalidation"
 
 type MainTab = "students" | "vehicles" | "renters" | "expiries" | "audit"
 
@@ -221,7 +222,16 @@ export function AdminVerificationsPage() {
   const queueKey = `${mainTab}:${studentStatusFilter}:${refreshVersion}`
   const isLoading = queueResult?.key !== queueKey
   const loadError = !isLoading && queueResult?.error === true
-  const refreshQueue = () => setRefreshVersion(version => version + 1)
+  const refreshQueue = React.useCallback(() => setRefreshVersion(version => version + 1), [])
+  // Private invalidation contains no records; existing elevated reads remain authoritative.
+  // RouteGuard unmounts this page when elevation is lost.
+  useRealtimeInvalidation({
+    enabled: true,
+    topic: "admin-verification-queue",
+    onRefresh: refreshQueue,
+    cleanupScope: "admin-verification-queue",
+    logLabel: "AdminVerifications",
+  })
   const changeTab = (tab: MainTab) => {
     if (tab !== mainTab) {
       setMainTab(tab)
