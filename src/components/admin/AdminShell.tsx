@@ -155,6 +155,7 @@ export function AdminShell({ children, currentSection }: AdminShellProps) {
               variant="outline"
               size="sm"
               onClick={handleSignOut}
+              aria-label="Disconnect administrator session"
               className="border-red-950/60 bg-red-950/20 hover:bg-red-900/40 text-red-400 hover:text-red-200 gap-1.5 text-xs h-8 px-3 cursor-pointer font-mono font-semibold"
             >
               <LogOut className="size-3" />
@@ -175,7 +176,8 @@ export function AdminShell({ children, currentSection }: AdminShellProps) {
                     key={item.id}
                     type="button"
                     onClick={() => navigate(item.path)}
-                    className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-[11px] font-mono font-semibold tracking-wider whitespace-nowrap transition-colors cursor-pointer outline-none ${
+                    aria-current={isActive ? "page" : undefined}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-[11px] font-mono font-semibold tracking-wider whitespace-nowrap transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                       isActive
                         ? "bg-[#1C1C22] text-[#FAFAFA] border border-[rgba(255,255,255,0.15)] shadow-xs"
                         : "text-zinc-400 hover:bg-[#18181B] hover:text-zinc-200"
