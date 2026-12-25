@@ -84,7 +84,8 @@ const NotificationContext = React.createContext<NotificationContextType | null>(
 function SonnerMascotBridge() {
   const { toasts } = useSonner()
   const { queueMascotNotification } = useNotifications()
-  const processedIds = React.useRef<Set<string | number>>(new Set())
+  // Sonner is a process-wide store. Do not replay stale toasts on account mount.
+  const processedIds = React.useRef<Set<string | number>>(new Set(toasts.map(t => t.id)))
 
   React.useEffect(() => {
     for (const t of toasts) {

@@ -395,7 +395,7 @@ function App() {
           </div>
         </AppShell>
       </RouteGuard>
-      <MascotNotificationToast />
+
     </>
   )
 }

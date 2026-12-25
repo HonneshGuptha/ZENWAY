@@ -68,7 +68,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             {/* Error Recovery Card */}
             <div className="border border-border/80 rounded-2xl bg-card p-6 sm:p-8 shadow-xl space-y-5 text-center">
               <div className="flex justify-center">
-                <ZenwayMascot pose="idle" size="md" />
+                <ZenwayMascot pose="error" size="md" />
               </div>
 
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-destructive/20 bg-destructive/10 text-destructive text-xs font-semibold">

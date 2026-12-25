@@ -62,8 +62,13 @@
 .signature-service-ride { border-top-color:#4d806c; }
 .signature-service-carry { border-top-color:#b49870; }
 @media (max-width:1023px) {
-  .signature-navigation { left:50%; transform:translateX(-50%); }
+  .signature-student-shell { height:100dvh; min-height:0; overflow:hidden; }
+  .signature-student-shell > header { flex-shrink:0; }
+  .signature-student-shell > .signature-main { overflow-y:auto; min-height:0; padding-bottom:1.5rem!important; overscroll-behavior-y:contain; }
+  .signature-student-shell > .signature-navigation { position:relative; left:auto; bottom:auto; transform:none; align-self:center; flex-shrink:0; margin:0.4rem 0 calc(0.5rem + env(safe-area-inset-bottom)); max-width:calc(100vw - 1rem); }
+  .signature-toast-lane { flex-shrink:0; }
 }
+.signature-toast-lane { overflow:hidden; }
 .signature-nav-label { font-size:.68rem; letter-spacing:.025em; }
 @media (max-width:639px) {
   .signature-hero { min-height: 34rem; }
@@ -77,8 +82,9 @@
   .signature-nav-label { font-size:.60rem; }
 }
 @media (min-width:1024px) {
-  .signature-student-shell { display:grid; grid-template-columns:12rem minmax(0,1fr); grid-template-rows:auto 1fr; }
+  .signature-student-shell { display:grid; grid-template-columns:12rem minmax(0,1fr); grid-template-rows:auto auto 1fr; }
   .signature-student-shell > header { grid-column:1 / -1; }
+  .signature-student-shell > .signature-toast-lane { grid-column:2; }
   .signature-student-shell > .signature-main { grid-column:2; min-width:0; }
   .signature-navigation {
     left:0; top:4.5625rem; bottom:0; transform:none; width:12rem; max-width:none;

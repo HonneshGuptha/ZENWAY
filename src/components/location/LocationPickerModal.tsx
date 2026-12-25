@@ -1,6 +1,6 @@
 import * as React from "react"
 import { CampusMap } from "./CampusMap"
-import { CAMPUS_LANDMARKS, RTC_CAMPUS_LOCATION, type CampusLocation } from "@/constants/campus"
+import { CAMPUS_LANDMARKS, RTC_CAMPUS_LOCATION, resolveCampusLocation, type CampusLocation } from "@/constants/campus"
 import {
   Dialog,
   DialogContent,
@@ -14,17 +14,7 @@ import { Input } from "@/components/ui/input"
 import { MapPin, Search, Check, Compass, LocateFixed } from "lucide-react"
 
 function resolveDefaultLocation(name: string): CampusLocation | null {
-  if (!name.trim()) return RTC_CAMPUS_LOCATION
-  const normalized = name.trim().toLowerCase()
-  if (["ruas peenya campus", "peenya campus block", "rtc campus"].includes(normalized)) return RTC_CAMPUS_LOCATION
-  const match = CAMPUS_LANDMARKS.find(l => l.name.toLowerCase() === normalized)
-  if (match) return match
-  const pin = name.match(/^Pin: (-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)$/)
-  if (pin && Math.abs(Number(pin[1])) <= 90 && Math.abs(Number(pin[2])) <= 180) {
-    return { name, lat: Number(pin[1]), lng: Number(pin[2]), category: "general" }
-  }
-  // Unknown text must never silently inherit a different location's coordinates.
-  return null
+  return name.trim() ? resolveCampusLocation(name) : RTC_CAMPUS_LOCATION
 }
 
 interface LocationPickerModalProps {

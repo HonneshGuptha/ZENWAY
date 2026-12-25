@@ -76,7 +76,7 @@ export const WalkthroughModal: React.FC<WalkthroughModalProps> = ({
         </div>
 
         <div className="flex flex-col items-center gap-2 py-1">
-          <ZenwayMascot pose="idle" size={84} />
+          <ZenwayMascot pose="walkthrough" size={84} />
           <div className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
             <Icon className="size-5" />
           </div>

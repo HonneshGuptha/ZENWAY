@@ -1,3 +1,4 @@
+import { getStudentInitials } from "@/utils/formatters"
 import * as React from "react"
 import { supabase } from "@/lib/supabase"
 import {
@@ -131,14 +132,7 @@ export function StudentPublicProfileModal({
     loadData()
   }, [isOpen, studentId])
 
-  const initials = profile?.full_name
-    ? profile.full_name
-        .split(" ")
-        .map((n) => n[0])
-        .join("")
-        .toUpperCase()
-        .slice(0, 2)
-    : "ST"
+  const initials = getStudentInitials(profile?.full_name)
 
   const displayPhone = directPhoneNumber || profile?.phone_number
 

@@ -72,7 +72,7 @@ describe("Live location role and visibility UI", () => {
   it("does not allocate a location timer for an expired accepted booking", async () => {
     const expired = { ...booking, start_time: new Date(now - 90_000).toISOString(), end_time: new Date(now - 1_000).toISOString() }
     await act(async () => root.render(<RentalLiveLocation booking={expired} role="renter" userId="renter" />))
-    expect(container.textContent).toBe("")
+    expect(container.textContent).toContain("scheduled rental window is over")
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -80,6 +80,7 @@ describe("Live location role and visibility UI", () => {
     const scheduled = { ...booking, start_time: new Date(now + 3_000).toISOString(), end_time: new Date(now + 6_000).toISOString() }
     await act(async () => root.render(<RentalLiveLocation booking={scheduled} role="renter" userId="renter" />))
     expect(button("Start sharing")).toBeUndefined()
+    expect(container.textContent).toContain("Available when your rental starts")
     await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
     expect(button("Start sharing")).toBeDefined()
     await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
@@ -93,6 +94,6 @@ describe("Live location role and visibility UI", () => {
     expect(button("View shared location")).toBeUndefined()
     expect(rpc).not.toHaveBeenCalled()
     await act(async () => root.render(<RentalLiveLocation booking={{ ...booking, owner_confirmed_at: new Date(now).toISOString() }} role="renter" userId="renter" />))
-    expect(container.textContent).toBe("")
+    expect(container.textContent).toContain("completion was confirmed")
   })
 })

@@ -36,7 +36,24 @@ export function RentalLiveLocation({ booking, role, userId }: {
       document.removeEventListener("visibilitychange", refresh)
     }
   }, [booking.status, booking.start_time, booking.end_time, booking.renter_confirmed_at, booking.owner_confirmed_at])
-  if (!isRentalLocationEligible(booking, clock)) return null
+  if (!isRentalLocationEligible(booking, clock)) {
+    if (!["accepted", "active"].includes(booking.status)) return null
+    const start = Date.parse(booking.start_time)
+    const end = Date.parse(booking.end_time)
+    const detail = booking.renter_confirmed_at || booking.owner_confirmed_at
+      ? "Location sharing has ended because completion was confirmed."
+      : !Number.isFinite(start) || !Number.isFinite(end) || end <= start
+        ? "Location sharing is unavailable because the rental schedule is invalid."
+        : clock < start
+          ? `Available when your rental starts at ${new Date(start).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST.`
+          : "Location sharing has ended because the scheduled rental window is over."
+    return (
+      <section className="rounded-lg border border-border p-3 space-y-2">
+        <h3 className="flex items-center gap-1.5 font-semibold text-foreground"><MapPin className="size-4" /> Rental live location</h3>
+        <p className="text-muted-foreground">{detail}</p>
+      </section>
+    )
+  }
   const key = `${userId}:${booking.id}:${role}`
   return role === "renter"
     ? <RenterShare key={key} booking={booking} />

@@ -83,7 +83,7 @@ export function MascotLoader({
           }}
           className="relative z-10"
         >
-          <ZenwayMascot pose="riding" size={240} className="w-64 sm:w-80 h-auto drop-shadow-xs" />
+          <ZenwayMascot pose="loader" size={240} className="w-64 sm:w-80 h-auto drop-shadow-xs" />
         </motion.div>
 
         {/* Infinite Scrolling Road */}

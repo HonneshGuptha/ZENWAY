@@ -937,7 +937,7 @@ export function RentPage() {
               <span className="text-xs text-muted-foreground font-mono">Loading available vehicles...</span>
             </div>
           ) : fetchError ? (
-            <EmptyState
+            <EmptyState mascotPose="rent"
               variant="error"
               title="Failed to load vehicles"
               description={fetchError}
@@ -945,7 +945,7 @@ export function RentPage() {
               onAction={() => void fetchVehicles()}
             />
           ) : vehicles.length === 0 ? (
-            <EmptyState
+            <EmptyState mascotPose="rent"
               variant="no-data"
               title="No student vehicles listed yet"
               description="No active bicycles or scooters are listed on campus right now. Be the first classmate to list one and earn!"
@@ -953,7 +953,7 @@ export function RentPage() {
               onAction={user ? () => setIsListModalOpen(true) : undefined}
             />
           ) : filteredVehicles.length === 0 ? (
-            <EmptyState
+            <EmptyState mascotPose="rent"
               variant="filtered-empty"
               title="No vehicles match your filter"
               description={`No available vehicles match "${searchQuery || selectedType}". Try adjusting your search query or selecting "All Vehicles".`}
@@ -1169,7 +1169,7 @@ export function RentPage() {
             </h2>
 
             {visibleIncoming.length === 0 ? (
-              <EmptyState
+              <EmptyState mascotPose="rent"
                 variant="no-data"
                 title="No incoming rental requests"
                 description="When classmates request to rent your listed vehicles, their requests will appear here for review and confirmation."
@@ -1346,7 +1346,7 @@ export function RentPage() {
             </h2>
 
             {visibleSent.length === 0 ? (
-              <EmptyState
+              <EmptyState mascotPose="rent"
                 variant="no-data"
                 title="No active reservations"
                 description="You haven't requested any vehicles yet. Find bicycles, e-scooters, and motorcycles available on your campus."
@@ -1518,7 +1518,7 @@ export function RentPage() {
             )}
           </div>}
           {displayedTab === "detail" && visibleIncoming.length === 0 && visibleSent.length === 0 && (
-            <EmptyState variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only bookings associated with your account can be opened." actionLabel="Back to rentals" onAction={() => navigate("/rent?view=manage")} />
+            <EmptyState mascotPose="rent" variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only bookings associated with your account can be opened." actionLabel="Back to rentals" onAction={() => navigate("/rent?view=manage")} />
           )}
           {displayedTab !== "detail" && <Button variant="ghost" onClick={() => navigate("/activity")}>View booking history in Activity</Button>}
         </div>
@@ -1536,7 +1536,7 @@ export function RentPage() {
 
           {!isVerified ? (
             <div className="p-6">
-              <EmptyState
+              <EmptyState mascotPose="rent"
                 variant="unverified"
                 title="Student Verification Required"
                 description="To ensure safety and community trust on campus, only verified students can list vehicles. Upload your college ID to unlock listing privileges."

@@ -8,7 +8,8 @@ const db = vi.hoisted(() => ({ from: vi.fn(), channel: vi.fn(), removeChannel: v
 const auth = vi.hoisted(() => ({ user: null as { id: string } | null }))
 vi.mock("@/lib/supabase", () => ({ supabase: db }))
 vi.mock("@/context/AuthContext", () => ({ useAuth: () => auth }))
-vi.mock("sonner", () => ({ useSonner: () => ({ toasts: [] }) }))
+const sonner = vi.hoisted(() => ({ toasts: [] as { id: string; title: string }[] }))
+vi.mock("sonner", () => ({ useSonner: () => sonner }))
 
 function notification(user_id: string, id: string): NotificationRecord {
   return { id, user_id, type: "rent", title: id, message: id, data: {}, is_read: false, created_at: "" }
@@ -22,6 +23,7 @@ function pendingHistory() {
 }
 
 afterEach(() => {
+  sonner.toasts = []
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   vi.resetAllMocks()
@@ -87,6 +89,7 @@ it.each(["success", "failure"])("isolates A → sign out → B with delayed B hi
     expect(current.activeMascotNotification?.id).toBe("A-queued")
     const lateInsert = inserts.get("user_id=eq.A")!
 
+    sonner.toasts = [{ id: "stale-a", title: "Account A private toast" }]
     await switchUser(null)
     expectEmpty()
     await switchUser("B")
@@ -110,6 +113,10 @@ it.each(["success", "failure"])("isolates A → sign out → B with delayed B hi
       expect(current.unreadCount).toBe(1)
     }
 
+    sonner.toasts = [...sonner.toasts, { id: "fresh-b", title: "Account B new toast" }]
+    await switchUser("B")
+    expect(current.activeMascotNotification?.id).toBe("sonner-fresh-b")
+    act(() => current.dismissActiveNotification())
     const insertB = inserts.get("user_id=eq.B")!
     act(() => {
       insertB({ new: { ...notification("B", "B-first"), created_at: "2026-12-25T10:00:00Z" } })
@@ -125,7 +132,7 @@ it.each(["success", "failure"])("isolates A → sign out → B with delayed B hi
     for (const snapshot of snapshots.filter(s => s.user !== "A")) {
       expect(snapshot.ids.every(id => id.startsWith("B-"))).toBe(true)
       expect(snapshot.count).toBeLessThanOrEqual(snapshot.ids.length)
-      expect(snapshot.active === undefined || snapshot.active.startsWith("B-")).toBe(true)
+      expect(snapshot.active === undefined || snapshot.active.startsWith("B-") || snapshot.active === "sonner-fresh-b").toBe(true)
     }
   } finally {
     act(() => root.unmount())

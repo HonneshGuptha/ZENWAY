@@ -81,3 +81,17 @@ export const CAMPUS_LANDMARKS: CampusLocation[] = [
   { name: "MSRIT Campus Connect Gate", lat: 13.0301, lng: 77.5635, category: "gate" },
   { name: "Hebbal Flyover Junction", lat: 13.0358, lng: 77.5970, category: "transit" },
 ]
+
+/** Resolve only saved landmarks or explicitly selected map pins. Unknown text is not a coordinate. */
+export function resolveCampusLocation(name?: string | null): CampusLocation | null {
+  if (!name?.trim()) return null
+  const normalized = name.trim().toLowerCase()
+  if (["ruas peenya campus", "peenya campus block", "rtc campus"].includes(normalized)) return RTC_CAMPUS_LOCATION
+  const match = CAMPUS_LANDMARKS.find(l => l.name.toLowerCase() === normalized)
+  if (match) return match
+  const pin = name.trim().match(/^Pin: (-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)$/)
+  if (pin && Math.abs(Number(pin[1])) <= 90 && Math.abs(Number(pin[2])) <= 180) {
+    return { name, lat: Number(pin[1]), lng: Number(pin[2]), category: "general" }
+  }
+  return null
+}

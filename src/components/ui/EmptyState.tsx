@@ -1,6 +1,6 @@
 import { motion } from "motion/react"
 import { Search, Compass, ShieldCheck, Wallet, FilterX, ShieldAlert, AlertCircle, RefreshCw } from "lucide-react"
-import { ZenwayMascot } from "./ZenwayMascot"
+import { ZenwayMascot, type MascotPose } from "./ZenwayMascot"
 
 export type EmptyStateVariant =
   | "search"
@@ -21,6 +21,7 @@ interface EmptyStateProps {
   onAction?: () => void
   secondaryActionLabel?: string
   onSecondaryAction?: () => void
+  mascotPose?: MascotPose
   useMascot?: boolean
   className?: string
 }
@@ -33,6 +34,7 @@ export function EmptyState({
   onAction,
   secondaryActionLabel,
   onSecondaryAction,
+  mascotPose,
   useMascot = true,
   className = "",
 }: EmptyStateProps) {
@@ -58,7 +60,7 @@ export function EmptyState({
 
       {showMascot ? (
         <div className="relative z-10 flex items-center justify-center -mb-2">
-          <ZenwayMascot pose="idle" size={130} />
+          <ZenwayMascot pose={mascotPose ?? (variant === "vehicles" ? "rent" : variant === "rides" ? "ride" : "activity")} size={130} />
         </div>
       ) : (
         /* 3D-Styled Visual Icon Container */

@@ -1044,7 +1044,7 @@ export function RidePage() {
               <span className="text-xs text-muted-foreground font-mono">Loading scheduled rides...</span>
             </div>
           ) : fetchError ? (
-            <EmptyState
+            <EmptyState mascotPose="ride"
               variant="error"
               title="Failed to load scheduled rides"
               description={fetchError}
@@ -1052,7 +1052,7 @@ export function RidePage() {
               onAction={() => void fetchRides()}
             />
           ) : rides.length === 0 ? (
-            <EmptyState
+            <EmptyState mascotPose="ride"
               variant="no-data"
               title="No student carpools found"
               description="No active carpools are scheduled right now. Offer empty seats in your car or bike to split fuel costs!"
@@ -1061,7 +1061,7 @@ export function RidePage() {
               className={user ? "lg:pb-32" : ""}
             />
           ) : filteredRides.length === 0 ? (
-            <EmptyState
+            <EmptyState mascotPose="ride"
               variant="filtered-empty"
               title="No rides match your filter"
               description={
@@ -1095,7 +1095,7 @@ export function RidePage() {
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                               <span>{ride.origin_name}</span>
-                              <span className="text-muted-foreground"></span>
+                              <span className="text-muted-foreground">→</span>
                               <span className="text-primary">{ride.destination_name}</span>
                             </div>
                             {rideDir === "to_college" && (
@@ -1127,7 +1127,7 @@ export function RidePage() {
                       {/* Price contribution */}
                       <div className="flex items-baseline justify-between pt-1">
                         <div>
-                          <span className="text-lg font-bold text-foreground">?{ride.price_per_seat}</span>
+                          <span className="text-lg font-bold text-foreground">₹{ride.price_per_seat}</span>
                           <span className="text-[11px] text-muted-foreground font-medium"> /seat</span>
                         </div>
                       </div>
@@ -1158,7 +1158,7 @@ export function RidePage() {
                           )}
                           <button
                             type="button"
-                            onClick={() => setReportTarget({ id: ride.id, title: `${ride.origin_name}  ${ride.destination_name}`, type: "ride" })}
+                            onClick={() => setReportTarget({ id: ride.id, title: `${ride.origin_name} → ${ride.destination_name}`, type: "ride" })}
                             className="text-muted-foreground/70 hover:text-destructive transition-colors cursor-pointer p-0.5"
                             title="Report this carpool"
                           >
@@ -1214,7 +1214,7 @@ export function RidePage() {
             </h2>
 
             {!focusedBookingId && (visiblePublished.length === 0 ? (
-              <EmptyState
+              <EmptyState mascotPose="ride"
                 variant="no-data"
                 title="No scheduled rides"
                 description="Heading somewhere on or around campus? Publish your route and share empty car seats with fellow students."
@@ -1236,7 +1236,7 @@ export function RidePage() {
                           <div className="space-y-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <CardTitle className="text-sm font-semibold">
-                                {ride.origin_name}  {ride.destination_name}
+                                {ride.origin_name} → {ride.destination_name}
                               </CardTitle>
                               {rideDir === "to_college" && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20">
@@ -1260,7 +1260,7 @@ export function RidePage() {
                       </CardHeader>
                     <CardContent className="p-4 pt-1 space-y-1 text-xs text-muted-foreground">
                       <p>Remaining seats: <span className="font-semibold text-foreground">{ride.available_seats}</span></p>
-                      <p>Price contribution: <span className="font-semibold text-foreground">?{ride.price_per_seat}</span></p>
+                      <p>Price contribution: <span className="font-semibold text-foreground">₹{ride.price_per_seat}</span></p>
                     </CardContent>
                     <CardFooter className="p-4 pt-2 border-t border-border/60 flex items-center justify-end gap-2">
                       {ride.status === "scheduled" && (
@@ -1308,7 +1308,7 @@ export function RidePage() {
                             <StatusBadge status={evalState.isFullyCompleted ? "completed" : req.status} showIcon />
                           </div>
                           <p className="text-muted-foreground text-[11px]">
-                            Route: {req.ride?.origin_name}  {req.ride?.destination_name}
+                            Route: {req.ride?.origin_name} → {req.ride?.destination_name}
                           </p>
                           {req.pickup_note && <p className="italic text-muted-foreground text-[11px]">"{req.pickup_note}"</p>}
                           {(req.status === "accepted" || evalState.isFullyCompleted) && (
@@ -1341,7 +1341,7 @@ export function RidePage() {
                               </Button>
                             ) : (
                               <span className="text-[11px] text-muted-foreground italic">
-                                Drop-off confirmed  Awaiting passenger
+                                Drop-off confirmed • Awaiting passenger
                               </span>
                             )}
                             <Button
@@ -1442,7 +1442,7 @@ export function RidePage() {
             </h2>
 
             {visibleSent.length === 0 ? (
-              <EmptyState
+              <EmptyState mascotPose="ride"
                 variant="no-data"
                 title="No carpool reservations"
                 description="Looking for a ride? Search active routes and reserve seats with verified campus drivers."
@@ -1471,7 +1471,7 @@ export function RidePage() {
                           <div className="space-y-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <CardTitle className="text-sm font-semibold">
-                                {req.ride?.origin_name}  {req.ride?.destination_name}
+                                {req.ride?.origin_name} → {req.ride?.destination_name}
                               </CardTitle>
                               {rideDir === "to_college" && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20">
@@ -1495,7 +1495,7 @@ export function RidePage() {
                       </CardHeader>
                     <CardContent className="p-4 pt-1 space-y-1 text-xs text-muted-foreground">
                       <p>Seats booked: <span className="font-semibold text-foreground">{req.seats_requested}</span></p>
-                      <p>Cost contribution: <span className="font-semibold text-foreground">?{bookedAmount}</span></p>
+                      <p>Cost contribution: <span className="font-semibold text-foreground">₹{bookedAmount}</span></p>
                       {(req.status === "accepted" || evalState.isFullyCompleted) && (
                         <ContactHandoffCard
                           viewerId={isVerified ? userId : undefined}
@@ -1540,7 +1540,7 @@ export function RidePage() {
                             </Button>
                           ) : (
                             <span className="text-[11px] text-muted-foreground italic">
-                              Completion confirmed  Awaiting driver
+                              Completion confirmed • Awaiting driver
                             </span>
                           )}
                           {evalState.isSettled && (
@@ -1569,7 +1569,7 @@ export function RidePage() {
                               isOpen: true,
                               transactionId: req.id,
                               respondentId: req.ride?.driver_id || "",
-                              title: `Carpool: ${req.ride?.origin_name}  ${req.ride?.destination_name}`,
+                              title: `Carpool: ${req.ride?.origin_name} → ${req.ride?.destination_name}`,
                             })}
                             className="text-xs h-7 text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/10 gap-1.5 cursor-pointer"
                           >
@@ -1593,7 +1593,7 @@ export function RidePage() {
                           {evalState.isAwaitingReceipt && (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
                               <CheckCircle2 className="size-3 text-emerald-600" />
-                              <span>Payment Reported  Awaiting Driver Receipt</span>
+                              <span>Payment Reported • Awaiting Driver Receipt</span>
                             </span>
                           )}
                           {evalState.isSettled && (
@@ -1622,7 +1622,7 @@ export function RidePage() {
                               isOpen: true,
                               transactionId: req.id,
                               respondentId: req.ride?.driver_id || "",
-                              title: `Carpool: ${req.ride?.origin_name}  ${req.ride?.destination_name}`,
+                              title: `Carpool: ${req.ride?.origin_name} → ${req.ride?.destination_name}`,
                             })}
                             className="text-xs h-7 text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/10 gap-1.5 cursor-pointer"
                           >
@@ -1647,7 +1647,7 @@ export function RidePage() {
               </div>
             )}
           </div>}
-          {focusedBookingId && !focused && <EmptyState variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only authorized booking participants can open this workspace." actionLabel="Back to rides" onAction={() => {setActiveTab("manage"); navigate("/ride")}} />}
+          {focusedBookingId && !focused && <EmptyState mascotPose="ride" variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only authorized booking participants can open this workspace." actionLabel="Back to rides" onAction={() => {setActiveTab("manage"); navigate("/ride")}} />}
         </div>
       )}
 
@@ -1663,7 +1663,7 @@ export function RidePage() {
 
           {!isVerified ? (
             <div className="p-6">
-              <EmptyState
+              <EmptyState mascotPose="ride"
                 variant="unverified"
                 title="Student Verification Required"
                 description="To ensure rider safety on campus, only verified students can offer and publish carpool rides. Upload your student ID to verify."
@@ -1989,7 +1989,7 @@ export function RidePage() {
               </div>
 
               <div className="space-y-1">
-                <Label htmlFor="r-price" className="text-xs">Contribution / Seat (?)</Label>
+                <Label htmlFor="r-price" className="text-xs">Contribution / Seat (₹)</Label>
                 <Input
                   id="r-price"
                   type="number"
@@ -2055,13 +2055,13 @@ export function RidePage() {
           <form onSubmit={handleConfirmJoin} className="space-y-3 py-2 text-xs">
             <div className="p-2.5 rounded-lg bg-muted text-xs space-y-1">
               <p className="font-semibold text-foreground">
-                {joiningRide?.origin_name}  {joiningRide?.destination_name}
+                {joiningRide?.origin_name} → {joiningRide?.destination_name}
               </p>
               <p className="text-muted-foreground font-mono">
                 Departure: {joiningRide ? formatReadableDateTime(joiningRide.departure_time) : ""}
               </p>
               <p className="font-mono text-primary font-bold">
-                Price: ?{joiningRide?.price_per_seat} per seat
+                Price: ₹{joiningRide?.price_per_seat} per seat
               </p>
             </div>
 
@@ -2195,7 +2195,7 @@ export function RidePage() {
               <span>Carpool Route Visualization</span>
             </DialogTitle>
             <DialogDescription className="text-xs">
-              {routePreviewRide?.origin_name}  {routePreviewRide?.destination_name}
+              {routePreviewRide?.origin_name} → {routePreviewRide?.destination_name}
             </DialogDescription>
           </DialogHeader>
 

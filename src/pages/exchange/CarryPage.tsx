@@ -42,6 +42,7 @@ import { deduplicateById } from "@/utils/deduplicate"
 import { pageTransitionVariants } from "@/lib/motion"
 import { formatReadableDateTime } from "@/utils/formatters"
 import { LocationPickerModal } from "@/components/location/LocationPickerModal"
+import { resolveCampusLocation } from "@/constants/campus"
 import { CampusMap } from "@/components/location/CampusMap"
 import { StudentPublicProfileModal } from "@/components/profile/StudentPublicProfileModal"
 import { ReportModal } from "@/components/safety/ReportModal"
@@ -195,6 +196,8 @@ export function CarryPage() {
   const [viewProfileStudentId, setViewProfileStudentId] = React.useState<string | null>(null)
   const [reportTarget, setReportTarget] = React.useState<{ id: string; title: string; type: "user" | "carry" } | null>(null)
   const [routePreviewCarry, setRoutePreviewCarry] = React.useState<CarryRequestWithDetails | null>(null)
+  const routePickup = React.useMemo(() => resolveCampusLocation(routePreviewCarry?.pickup_location), [routePreviewCarry?.pickup_location])
+  const routeDestination = React.useMemo(() => resolveCampusLocation(routePreviewCarry?.delivery_location), [routePreviewCarry?.delivery_location])
 
   // Cancellation & Dispute Modals
   const [cancelModalState, setCancelModalState] = React.useState<{ isOpen: boolean; requestId: string; title: string }>({
@@ -795,7 +798,7 @@ export function CarryPage() {
               <span className="text-xs text-muted-foreground font-mono">Loading delivery requests...</span>
             </div>
           ) : fetchError ? (
-            <EmptyState
+            <EmptyState mascotPose="carry"
               variant="error"
               title="Failed to load delivery requests"
               description={fetchError}
@@ -803,7 +806,7 @@ export function CarryPage() {
               onAction={() => void fetchCarryRequests()}
             />
           ) : requests.length === 0 ? (
-            <EmptyState
+            <EmptyState mascotPose="carry"
               variant="no-data"
               title="No open delivery requests"
               description="No classmates have posted package delivery requests yet. Need a book, charger, or package moved across campus? Post your request!"
@@ -812,7 +815,7 @@ export function CarryPage() {
               className={user ? "lg:pb-32" : ""}
             />
           ) : filteredRequests.length === 0 ? (
-            <EmptyState
+            <EmptyState mascotPose="carry"
               variant="filtered-empty"
               title="No package requests match your filters"
               description={`No delivery requests match "${searchQuery || selectedSize}". Try clearing your search query or selecting "All Sizes".`}
@@ -956,7 +959,7 @@ export function CarryPage() {
             </h2>
 
             {visibleRequests.length === 0 ? (
-              <EmptyState
+              <EmptyState mascotPose="carry"
                 variant="no-data"
                 title="No delivery requests posted"
                 description="Need textbooks, lab gear, or dorm items transported across campus? Post a delivery request for nearby peers."
@@ -1167,7 +1170,7 @@ export function CarryPage() {
             </h2>
 
             {visibleOffers.length === 0 ? (
-              <EmptyState
+              <EmptyState mascotPose="carry"
                 variant="no-data"
                 title="No delivery offers submitted"
                 description="Heading across campus? Check open delivery requests and earn rewards by carrying items along your route."
@@ -1300,7 +1303,7 @@ export function CarryPage() {
               </div>
             )}
           </div>}
-          {focusedBookingId && !focusedRequest && !focusedOffer && <EmptyState variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only authorized participants can open this workspace." actionLabel="Back to deliveries" onAction={() => {setActiveTab("manage"); navigate("/carry")}} />}
+          {focusedBookingId && !focusedRequest && !focusedOffer && <EmptyState mascotPose="carry" variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only authorized participants can open this workspace." actionLabel="Back to deliveries" onAction={() => {setActiveTab("manage"); navigate("/carry")}} />}
         </div>
       )}
 
@@ -1316,7 +1319,7 @@ export function CarryPage() {
 
           {!isVerified ? (
             <div className="p-6">
-              <EmptyState
+              <EmptyState mascotPose="carry"
                 variant="unverified"
                 title="Student Verification Required"
                 description="To prevent package loss and ensure campus trust, only verified students can request or carry peer packages. Upload your student ID to verify."
@@ -1673,20 +1676,13 @@ export function CarryPage() {
           </DialogHeader>
 
           <div className="p-4 space-y-3">
-            <CampusMap
-              height="280px"
-              selectedLocation={{
-                name: routePreviewCarry?.pickup_location || "Pickup",
-                lat: 13.0308,
-                lng: 77.5645,
-              }}
-              destinationLocation={{
-                name: routePreviewCarry?.delivery_location || "Delivery",
-                lat: 13.0322,
-                lng: 77.5630,
-              }}
-              showRoute={true}
-            />
+            {routePickup && routeDestination ? (
+              <CampusMap height="280px" selectedLocation={routePickup} destinationLocation={routeDestination} showRoute />
+            ) : (
+              <p role="status" className="rounded-lg border border-border p-3 text-sm text-muted-foreground">
+                Route map unavailable: one or both locations are saved as text rather than a map pin or known landmark.
+              </p>
+            )}
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="p-2.5 rounded-lg bg-primary/5 border border-primary/20">

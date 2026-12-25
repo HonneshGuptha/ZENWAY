@@ -1,5 +1,4 @@
 import * as React from "react"
-import { motion } from "motion/react"
 import { Home, KeyRound, Car, Package, Activity } from "lucide-react"
 import type { NavTab } from "./Header"
 import { prefetchStudentRoute } from "@/lib/studentRouteModules"
@@ -27,7 +26,7 @@ const dockItems: DockItem[] = [
 /**
  * BottomDock:
  * Sleek, centered post-login floating bottom glass dock for desktop & mobile.
- * Uses motion/react layoutId="bottomDockActive" for a springy active pill.
+ * Keep the active pill inside its button across viewport changes.
  */
 export function BottomDock({ currentTab, onTabChange, canPrefetch = false }: BottomDockProps) {
   return (
@@ -58,10 +57,9 @@ export function BottomDock({ currentTab, onTabChange, canPrefetch = false }: Bot
           >
             {/* Sliding Active Background Pill */}
             {isActive && (
-              <motion.span
-                layoutId="bottomDockActive"
+              <span
+                aria-hidden="true"
                 className="absolute inset-0 rounded-full bg-primary shadow-md z-0"
-                transition={{ type: "spring", stiffness: 380, damping: 30 }}
               />
             )}
 

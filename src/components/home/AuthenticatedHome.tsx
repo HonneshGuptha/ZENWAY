@@ -166,7 +166,7 @@ export function AuthenticatedHome({ onNavigate }: AuthenticatedHomeProps) {
 
           {/* Mascot Quick Peek */}
           <div className="hidden lg:flex items-center justify-center shrink-0">
-            <ZenwayMascot pose="riding" size={130} />
+            <ZenwayMascot pose="home" size={130} />
           </div>
         </div>
       </motion.div>
