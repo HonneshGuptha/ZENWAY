@@ -46,7 +46,9 @@ export function RentalLiveLocation({ booking, role, userId }: {
         ? "Location sharing is unavailable because the rental schedule is invalid."
         : clock < start
           ? `Available when your rental starts at ${new Date(start).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST.`
-          : "Location sharing has ended because the scheduled rental window is over."
+          : clock >= end
+            ? "Location sharing has ended because the scheduled rental window is over."
+            : "Location sharing is available after both participants confirm vehicle handover."
     return (
       <section className="rounded-lg border border-border p-3 space-y-2">
         <h3 className="flex items-center gap-1.5 font-semibold text-foreground"><MapPin className="size-4" /> Rental live location</h3>

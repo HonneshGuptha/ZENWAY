@@ -49,6 +49,8 @@ import { relistRentalVehicle } from "@/services/rentalRelistService"
 import { RelistVehicleDialog } from "@/components/exchange/RelistVehicleDialog"
 import { pageTransitionVariants } from "@/lib/motion"
 import { LocationPickerModal } from "@/components/location/LocationPickerModal"
+import { RentalHandoverPanel } from "@/components/exchange/RentalHandoverPanel"
+import { confirmRentalHandover } from "@/services/rentalHandoverService"
 import { RentalLiveLocation } from "@/components/location/RentalLiveLocation"
 import { RentalLicenceHandoff } from "@/components/exchange/RentalLicenceHandoff"
 import { StudentPublicProfileModal } from "@/components/profile/StudentPublicProfileModal"
@@ -123,6 +125,8 @@ interface RentalRequestItem {
   payment_status?: "pending" | "reported_paid" | "settled" | "disputed" | null
   payment_arrangement?: string | null
   updated_at?: string | null
+  handover_required?: boolean
+  renter_pickup_at?: string | null
   renter_confirmed_at?: string | null
   owner_confirmed_at?: string | null
   created_at: string
@@ -342,7 +346,7 @@ export function RentPage() {
           .from("rental_requests")
           .select(`
             id, vehicle_id, renter_id, owner_id, start_time, end_time, total_price, deposit_amount,
-            status, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at, updated_at,
+            status, handover_required, renter_pickup_at, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at, updated_at,
             vehicle:vehicles(title, type, ev_speed_class, ev_exemption_verified, transmission_type, hourly_rate, pickup_location, owner_id, owner:public_profiles!vehicles_owner_id_fkey(full_name, upi_id)),
             renter:public_profiles!rental_requests_renter_id_fkey(full_name, university_name, upi_id)
           `)
@@ -362,7 +366,7 @@ export function RentPage() {
           .from("rental_requests")
           .select(`
             id, vehicle_id, renter_id, owner_id, start_time, end_time, total_price, deposit_amount,
-            status, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at, updated_at,
+            status, handover_required, renter_pickup_at, payment_status, payment_arrangement, renter_confirmed_at, owner_confirmed_at, created_at, updated_at,
             vehicle:vehicles(title, type, ev_speed_class, ev_exemption_verified, transmission_type, hourly_rate, pickup_location, owner_id, owner:public_profiles!vehicles_owner_id_fkey(full_name, upi_id)),
             renter:public_profiles!rental_requests_renter_id_fkey(full_name, university_name, upi_id)
           `)
@@ -674,6 +678,22 @@ export function RentPage() {
     } catch (err: any) {
       console.error("[RentPage] Reject error:", err)
       toast.error(err.message || "Failed to reject request.")
+    } finally {
+      actionLoadingIdRef.current = null
+      setActionLoadingId(null)
+    }
+  }
+
+  const handleConfirmHandover = async (requestId: string) => {
+    if (actionLoadingIdRef.current) return
+    try {
+      actionLoadingIdRef.current = requestId
+      setActionLoadingId(requestId)
+      const active = await confirmRentalHandover(requestId)
+      toast.success(active ? "Handover verified. Rental started." : "Receipt confirmed. Waiting for owner.")
+      await fetchUserRentals()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Handover failed.")
     } finally {
       actionLoadingIdRef.current = null
       setActionLoadingId(null)
@@ -1202,6 +1222,7 @@ export function RentPage() {
                   const bookedAmount = Number(req.total_price ?? 0)
                   const evalState = evaluateRentalBookingState({
                     status: req.status,
+                    handoverRequired: req.handover_required,
                     renterConfirmedAt: req.renter_confirmed_at,
                     ownerConfirmedAt: req.owner_confirmed_at,
                     paymentStatus: req.payment_status,
@@ -1241,7 +1262,13 @@ export function RentPage() {
                         />
                       )}
                       {isVerified && userId === req.owner_id && (req.status === "accepted" || req.status === "active") && (
-                        <RentalLiveLocation booking={req} role="owner" userId={userId} />
+                        <>
+                          <RentalHandoverPanel booking={req} role="owner" now={bookingClock} busy={actionLoadingId === req.id}
+                            onConfirm={() => handleConfirmHandover(req.id)}
+                            onCancel={() => setCancelModalState({ isOpen: true, requestId: req.id, title: req.vehicle?.title || "Rental Booking" })}
+                            onDispute={() => setDisputeModalState({ isOpen: true, transactionId: req.id, respondentId: req.renter_id, title: req.vehicle?.title || "Rental Booking" })} />
+                          <RentalLiveLocation booking={req} role="owner" userId={userId} />
+                        </>
                       )}
                       {evalState.helperText && (
                         <div className="text-[11px] text-muted-foreground font-medium pt-1">
@@ -1273,7 +1300,7 @@ export function RentPage() {
                           </Button>
                         </>
                       )}
-                      {(req.status === "accepted" || req.status === "active") && !evalState.isFullyCompleted && (
+                      {(req.status === "accepted" || req.status === "active") && !evalState.isFullyCompleted && evalState.stage !== "accepted_awaiting_handover" && (
                         <div className="flex items-center gap-2 flex-wrap">
                           {evalState.canConfirmCompletion ? (
                             <Button
@@ -1378,6 +1405,7 @@ export function RentPage() {
                   const bookedAmount = Number(req.total_price ?? 0)
                   const evalState = evaluateRentalBookingState({
                     status: req.status,
+                    handoverRequired: req.handover_required,
                     renterConfirmedAt: req.renter_confirmed_at,
                     ownerConfirmedAt: req.owner_confirmed_at,
                     paymentStatus: req.payment_status,
@@ -1418,7 +1446,13 @@ export function RentPage() {
                         />
                       )}
                       {isVerified && userId === req.renter_id && (req.status === "accepted" || req.status === "active") && (
-                        <RentalLiveLocation booking={req} role="renter" userId={userId} />
+                        <>
+                          <RentalHandoverPanel booking={req} role="renter" now={bookingClock} busy={actionLoadingId === req.id}
+                            onConfirm={() => handleConfirmHandover(req.id)}
+                            onCancel={() => setCancelModalState({ isOpen: true, requestId: req.id, title: req.vehicle?.title || "Rental Booking" })}
+                            onDispute={() => setDisputeModalState({ isOpen: true, transactionId: req.id, respondentId: req.owner_id, title: req.vehicle?.title || "Rental Booking" })} />
+                          <RentalLiveLocation booking={req} role="renter" userId={userId} />
+                        </>
                       )}
                       {evalState.helperText && (
                         <div className="text-[11px] text-muted-foreground font-medium pt-1">
@@ -1437,7 +1471,7 @@ export function RentPage() {
                           Cancel Request
                         </Button>
                       )}
-                      {(req.status === "accepted" || req.status === "active") && !evalState.isFullyCompleted && (
+                      {(req.status === "accepted" || req.status === "active") && !evalState.isFullyCompleted && evalState.stage !== "accepted_awaiting_handover" && (
                         <div className="flex items-center gap-2 flex-wrap">
                           {evalState.canConfirmCompletion ? (
                             <Button

@@ -15,6 +15,7 @@ export interface VisibleRentalLocation extends RentalLocationFix {
 export interface RentalLocationBooking {
   id: string
   status: string
+  handover_required?: boolean
   start_time: string
   end_time: string
   renter_confirmed_at?: string | null
@@ -24,6 +25,7 @@ export interface RentalLocationBooking {
 /** UI gate only. The RPC independently verifies the caller, both students and booking lifecycle. */
 export function isRentalLocationEligible(booking: RentalLocationBooking, now = Date.now()): boolean {
   return ["accepted", "active"].includes(booking.status)
+    && (!booking.handover_required || booking.status === "active")
     && !booking.renter_confirmed_at && !booking.owner_confirmed_at
     && now >= Date.parse(booking.start_time) && now < Date.parse(booking.end_time)
 }

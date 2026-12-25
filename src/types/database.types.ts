@@ -585,6 +585,8 @@ export type Database = {
           created_at: string
           deposit_amount: number
           end_time: string
+          handover_required: boolean
+          renter_pickup_at: string | null
           id: string
           owner_confirmed_at: string | null
           owner_id: string
@@ -1388,6 +1390,7 @@ export type Database = {
         }
         Returns: Json
       }
+      confirm_rental_handover: { Args: { p_request_id: string }; Returns: boolean }
       confirm_carry_pickup: { Args: { p_request_id: string }; Returns: boolean }
       accept_carry_offer: { Args: { p_offer_id: string }; Returns: undefined }
       claim_student_walkthrough: { Args: never; Returns: boolean }

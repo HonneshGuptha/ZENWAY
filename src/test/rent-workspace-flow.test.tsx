@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   booking: {
     id: "booking-1", vehicle_id: "vehicle-1", renter_id: "renter", owner_id: "owner",
     status: "active", payment_status: "pending", total_price: 120, deposit_amount: 0,
+    handover_required: false, renter_pickup_at: null as string | null,
     start_time: "2026-12-25T01:00:00Z", end_time: "2026-12-27T01:00:00Z",
     created_at: "2026-12-25T01:00:00Z", renter_confirmed_at: null as string | null, owner_confirmed_at: "2026-12-25T01:00:00Z",
     vehicle: {title: "QA Bicycle", type:"bicycle", pickup_location:"Peenya", owner_id:"owner", owner:{full_name:"QA Owner",upi_id:"qa@upi"}},
@@ -136,4 +137,41 @@ it("opens a fresh relist form without directly changing the listing and submits 
     expect(state.rpc).toHaveBeenCalledWith("relist_rental_vehicle",{p_vehicle_id:"vehicle-1",p_available_from:new Date(start).toISOString(),p_available_until:new Date(end).toISOString()})
     expect(document.getElementById("relist-start")).toBeNull()
   } finally {act(()=>root.unmount());host.remove();vi.unstubAllGlobals()}
+})
+
+
+it("renders fresh handover before completion and starts only after both participant actions", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
+  const previous = {...state.booking}
+  const host = document.createElement("div"); document.body.append(host)
+  let root = createRoot(host)
+  state.query = new URLSearchParams("booking=booking-1")
+  state.role = "renter"; auth.user = {id:"renter"}; auth.profile = {id:"renter",full_name:"QA Renter"}
+  Object.assign(state.booking, { status:"accepted", handover_required:true, renter_pickup_at:null, owner_confirmed_at:null, renter_confirmed_at:null, payment_status:"pending", start_time:new Date(Date.now()-60_000).toISOString(), end_time:new Date(Date.now()+3_600_000).toISOString() })
+  state.rpc.mockClear()
+  state.rpc.mockImplementation(async (name:string) => {
+    if (name !== "confirm_rental_handover") return {data:null,error:null}
+    if (state.role === "renter") {state.booking.renter_pickup_at = new Date().toISOString();return {data:false,error:null}}
+    if (!state.booking.renter_pickup_at) return {data:null,error:{message:"Receipt required"}}
+    state.booking.status="active";return {data:true,error:null}
+  })
+  const render = async()=>act(async()=>{root.render(<RentPage/>);await Promise.resolve()})
+  const click = async (label:string)=>{const button=[...host.querySelectorAll("button")].find(b=>b.textContent?.includes(label));expect(button,label).toBeTruthy();await act(async()=>{button!.click();await Promise.resolve()})}
+  try {
+    await render()
+    expect(host.textContent).not.toContain("Confirm Completion")
+    expect(host.textContent).toContain("Confirm vehicle received")
+    await click("Confirm vehicle received")
+    expect(host.textContent).toContain("Waiting for owner to start")
+    expect(state.rpc).toHaveBeenCalledWith("confirm_rental_handover",{p_request_id:"booking-1"})
+    expect(host.textContent).not.toContain("Confirm Completion")
+    act(()=>root.unmount());state.role="owner";auth.user={id:"owner"};auth.profile={id:"owner",full_name:"QA Owner"};root=createRoot(host)
+    await render()
+    expect(host.textContent).toContain("Confirm handover & start rental")
+    await click("Confirm handover & start rental")
+    expect(host.textContent).toContain("Confirm Completion")
+    expect(host.textContent).not.toContain("Confirm handover & start rental")
+  } finally {
+    act(()=>root.unmount());host.remove();Object.assign(state.booking,previous);vi.unstubAllGlobals()
+  }
 })
