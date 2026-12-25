@@ -44,6 +44,9 @@ import { toast } from "sonner"
 import { deduplicateById } from "@/utils/deduplicate"
 import { calculateRentalPricing } from "../../utils/rentalPricing"
 import { formatReadableDateTime } from "@/utils/formatters"
+import { canRelistRental, isRentalAvailabilityExpired, rentalWindowError, toLocalDateTimeInput } from "@/utils/rentalAvailability"
+import { relistRentalVehicle } from "@/services/rentalRelistService"
+import { RelistVehicleDialog } from "@/components/exchange/RelistVehicleDialog"
 import { pageTransitionVariants } from "@/lib/motion"
 import { LocationPickerModal } from "@/components/location/LocationPickerModal"
 import { RentalLiveLocation } from "@/components/location/RentalLiveLocation"
@@ -91,6 +94,8 @@ interface VehicleWithDetails {
   pickup_location: string
   description: string
   status: "available" | "paused" | "archived"
+  available_from?: string | null
+  available_until?: string | null
   created_at: string
   document_verification_status: string
   grandfather_expires_at: string | null
@@ -151,7 +156,8 @@ export function RentPage() {
   const [activeTab, setActiveTab] = React.useState<"browse" | "owner" | "renter">(queryParams.get("view") === "manage" ? "renter" : "browse")
   const [bookingClock, setBookingClock] = React.useState(Date.now)
   const [vehicles, setVehicles] = React.useState<VehicleWithDetails[]>([])
-  const [ownedVehicles, setOwnedVehicles] = React.useState<Pick<VehicleWithDetails, "id" | "title" | "status">[]>([])
+  const [ownedVehicles, setOwnedVehicles] = React.useState<Pick<VehicleWithDetails, "id" | "title" | "status" | "available_from" | "available_until">[]>([])
+  const [relistVehicle, setRelistVehicle] = React.useState<{id: string; title: string} | null>(null)
   const [incomingRequests, setIncomingRequests] = React.useState<RentalRequestItem[]>([])
   const [mySentRequests, setMySentRequests] = React.useState<RentalRequestItem[]>([])
   const lifecycle = (req: RentalRequestItem) => ({ status: req.status, paymentStatus: req.payment_status, amount: req.total_price })
@@ -192,6 +198,16 @@ export function RentPage() {
   const [endDate, setEndDate] = React.useState("")
   const [isSubmittingBooking, setIsSubmittingBooking] = React.useState(false)
   const [bookingEligibilityError, setBookingEligibilityError] = React.useState<EligibilityResult | null>(null)
+
+  const bookingWindowError = bookingVehicle && (isRentalAvailabilityExpired(bookingVehicle, bookingClock) || (startDate && endDate))
+    ? rentalWindowError(bookingVehicle, new Date(startDate), new Date(endDate), bookingClock) : null
+
+  React.useEffect(() => {
+    const tick = () => setBookingClock(Date.now())
+    const timer = window.setInterval(tick, 10_000)
+    window.addEventListener("focus", tick)
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", tick) }
+  }, [])
 
   const bookingEstimate = React.useMemo(() => {
     return calculateRentalPricing({
@@ -258,12 +274,13 @@ export function RentPage() {
         .from("vehicles")
         .select(`
           id, owner_id, title, type, brand_model, hourly_rate, daily_rate,
-          deposit_amount, pickup_location, description, status, created_at,
+          deposit_amount, pickup_location, description, status, created_at, available_from, available_until,
           document_verification_status, grandfather_expires_at,
           ev_speed_class, ev_exemption_verified, transmission_type,
           owner:public_profiles!vehicles_owner_id_fkey(full_name, university_name, verification_status)
         `)
         .eq("status", "available")
+        .or(`available_until.is.null,available_until.gt.${new Date().toISOString()}`)
         .order("created_at", { ascending: false })
 
       if (vErr) throw vErr
@@ -318,7 +335,7 @@ export function RentPage() {
       const [myVehiclesRes, sentDataRes] = await Promise.all([
         supabase
           .from("vehicles")
-          .select("id, title, status")
+          .select("id, title, status, available_from, available_until")
           .eq("owner_id", user.id)
           .order("title"),
         supabase
@@ -543,6 +560,9 @@ export function RentPage() {
         return
       }
 
+      const windowError = rentalWindowError(bookingVehicle, start, end)
+      if (windowError) { toast.error(windowError); return }
+
       const bookingResult = await createRentalBookingWithEligibility({
         userId: user.id,
         vehicle: bookingVehicle,
@@ -620,31 +640,17 @@ export function RentPage() {
     }
   }
 
-  const handleRelistVehicle = async (vehicleId: string) => {
-    if (!userId || actionLoadingIdRef.current) return
-
+  const handleRelistVehicle = async (vehicleId: string, start: string, end: string) => {
+    if (!userId || !isVerified || actionLoadingIdRef.current) return
     actionLoadingIdRef.current = vehicleId
     setActionLoadingId(vehicleId)
     try {
-      const { data, error } = await supabase.from("vehicles")
-        .update({ status: "available" })
-        .eq("id", vehicleId)
-        .eq("owner_id", userId)
-        .eq("status", "paused")
-        .select("id")
-        .maybeSingle()
-
-      if (error) throw error
-      if (!data) {
-        toast.error("This vehicle is no longer paused.")
-      } else {
-        toast.success("Vehicle relisted.")
-      }
+      await relistRentalVehicle(vehicleId, start, end)
+      setRelistVehicle(null)
+      toast.success("Vehicle relisted for the selected availability.")
       await Promise.all([fetchUserRentals(), fetchVehicles()])
     } catch (error) {
-      toast.error(error && typeof error === "object" && "message" in error
-        ? String(error.message)
-        : "Could not relist the vehicle.")
+      toast.error(error instanceof Error ? error.message : "Could not relist the vehicle.")
     } finally {
       actionLoadingIdRef.current = null
       setActionLoadingId(null)
@@ -836,7 +842,7 @@ export function RentPage() {
       v.title.toLowerCase().includes(q) ||
       matchesPickupLocation(v.pickup_location, q) ||
       v.brand_model?.toLowerCase().includes(q)
-    return matchesType && matchesSearch
+    return !isRentalAvailabilityExpired(v, bookingClock) && matchesType && matchesSearch
   })
 
   return (
@@ -1064,10 +1070,14 @@ export function RentPage() {
                         ) : (
                           <span className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-medium shrink-0 ml-1">
                             <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                            Available
+                            {vehicle.available_from && Date.parse(vehicle.available_from) > bookingClock ? "Scheduled" : "Available"}
                           </span>
                         )}
                       </div>
+
+                      {vehicle.available_from && vehicle.available_until && <p className="text-[11px] text-muted-foreground">
+                        Availability: {formatReadableDateTime(vehicle.available_from)} – {formatReadableDateTime(vehicle.available_until)}
+                      </p>}
 
                       {/* Owner Info & Profile Link */}
                       <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1 border-t border-border/50">
@@ -1116,6 +1126,8 @@ export function RentPage() {
                           size="sm"
                           onClick={() => {
                             setBookingEligibilityError(null)
+                            setStartDate("")
+                            setEndDate("")
                             setBookingVehicle(vehicle)
                           }}
                           className="w-full text-xs font-semibold cursor-pointer shadow-xs gap-1.5"
@@ -1144,18 +1156,21 @@ export function RentPage() {
                 <div key={vehicle.id} className="flex items-center justify-between gap-3 rounded-lg border p-3">
                   <div className="min-w-0">
                     <span className="text-sm font-medium">{vehicle.title}</span>
+                    {vehicle.available_from && vehicle.available_until && <p className="text-xs text-muted-foreground">
+                      {formatReadableDateTime(vehicle.available_from)} – {formatReadableDateTime(vehicle.available_until)}
+                    </p>}
                     {ownedVehicles.some(other => other.id !== vehicle.id && other.title === vehicle.title) && (
                       <p className="text-xs text-muted-foreground font-mono">Listing ID: {vehicle.id.slice(0, 8)}</p>
                     )}
                   </div>
-                  {vehicle.status === "paused" ? <Button
+                  {canRelistRental(vehicle, bookingClock) ? <Button
                     type="button"
                     size="sm"
                     variant="outline"
                     disabled={actionLoadingId !== null}
-                    onClick={() => void handleRelistVehicle(vehicle.id)}
+                    onClick={() => setRelistVehicle({ id: vehicle.id, title: vehicle.title })}
                   >
-                    {actionLoadingId === vehicle.id ? "Relisting…" : "Relist"}
+                    {isRentalAvailabilityExpired(vehicle, bookingClock) ? "Relist expired" : "Relist"}
                   </Button> : <Badge variant="outline">Listed</Badge>}
                 </div>
               ))}
@@ -1181,7 +1196,9 @@ export function RentPage() {
               <div className={focusedBookingId ? "grid grid-cols-1 gap-4" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
                 {visibleIncoming.map((req) => {
                   if (!focusedBookingId && req.status !== "pending") return <ServiceWorkspaceLink key={req.id} title={req.vehicle?.title || "Rental"} subtitle={`Renter: ${req.renter?.full_name || "Student"} · ₹${req.total_price}`} record={lifecycle(req)} onOpen={() => openService(req.id)} />
-                  const listingPaused = ownedVehicles.some((vehicle) => vehicle.id === req.vehicle_id && vehicle.status === "paused")
+                  const listing = ownedVehicles.find(vehicle => vehicle.id === req.vehicle_id)
+                  const listingPaused = !!listing && (listing.status !== "available" || isRentalAvailabilityExpired(listing, bookingClock))
+                  const outsideWindow = listing && req.status === "pending" && rentalWindowError(listing, new Date(req.start_time), new Date(req.end_time), bookingClock)
                   const bookedAmount = Number(req.total_price ?? 0)
                   const evalState = evaluateRentalBookingState({
                     status: req.status,
@@ -1247,12 +1264,12 @@ export function RentPage() {
                           </Button>
                           <Button
                             size="sm"
-                            disabled={actionLoadingId === req.id || listingPaused}
+                            disabled={actionLoadingId === req.id || listingPaused || !!outsideWindow}
                             onClick={() => handleAcceptRequest(req.id)}
                             className="text-xs h-8 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer gap-1.5"
                           >
                             {actionLoadingId === req.id && <Loader2 className="size-3 animate-spin" />}
-                            <span>{listingPaused ? "Relist to accept" : "Accept Request"}</span>
+                            <span>{listingPaused ? "Relist to accept" : outsideWindow ? "Outside availability" : "Accept Request"}</span>
                           </Button>
                         </>
                       )}
@@ -1807,6 +1824,8 @@ export function RentPage() {
               <Input
                 id="b-start"
                 type="datetime-local"
+                min={bookingVehicle?.available_from ? toLocalDateTimeInput(bookingVehicle.available_from) : undefined}
+                max={bookingVehicle?.available_until ? toLocalDateTimeInput(bookingVehicle.available_until) : undefined}
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
                 disabled={isSubmittingBooking}
@@ -1820,6 +1839,8 @@ export function RentPage() {
               <Input
                 id="b-end"
                 type="datetime-local"
+                min={startDate || (bookingVehicle?.available_from ? toLocalDateTimeInput(bookingVehicle.available_from) : undefined)}
+                max={bookingVehicle?.available_until ? toLocalDateTimeInput(bookingVehicle.available_until) : undefined}
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
                 disabled={isSubmittingBooking}
@@ -1828,6 +1849,10 @@ export function RentPage() {
               />
             </div>
 
+            {bookingVehicle?.available_from && bookingVehicle.available_until && <p className="text-xs text-muted-foreground">
+              Owner's availability: {formatReadableDateTime(bookingVehicle.available_from)} – {formatReadableDateTime(bookingVehicle.available_until)}
+            </p>}
+            {bookingWindowError && <p role="alert" className="text-xs text-destructive">{bookingWindowError}</p>}
             {bookingEstimate.validationError && (
               <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs flex items-center gap-2">
                 <AlertCircle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -1884,7 +1909,7 @@ export function RentPage() {
               <Button
                 type="submit"
                 size="sm"
-                disabled={isSubmittingBooking || !bookingEstimate.isValid}
+                disabled={isSubmittingBooking || !bookingEstimate.isValid || !!bookingWindowError}
                 className="gap-1.5 cursor-pointer"
               >
                 {isSubmittingBooking ? <Loader2 className="size-3.5 animate-spin" /> : <KeyRound className="size-3.5" />}
@@ -1894,6 +1919,9 @@ export function RentPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {relistVehicle && <RelistVehicleDialog key={relistVehicle.id} vehicle={relistVehicle} busy={actionLoadingId === relistVehicle.id}
+        onClose={() => setRelistVehicle(null)} onRelist={handleRelistVehicle} />}
 
       {/* Review Modal */}
       <Dialog open={!!reviewBooking} onOpenChange={(open) => !open && setReviewBooking(null)}>

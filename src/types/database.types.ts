@@ -1019,6 +1019,8 @@ export type Database = {
       }
       vehicles: {
         Row: {
+          available_from: string | null
+          available_until: string | null
           authorization_document_path: string | null
           authorization_status: string
           brand_model: string | null
@@ -1063,6 +1065,8 @@ export type Database = {
           verified_by: string | null
         }
         Insert: {
+          available_from?: string | null
+          available_until?: string | null
           authorization_document_path?: string | null
           authorization_status?: string
           brand_model?: string | null
@@ -1107,6 +1111,8 @@ export type Database = {
           verified_by?: string | null
         }
         Update: {
+          available_from?: string | null
+          available_until?: string | null
           authorization_document_path?: string | null
           authorization_status?: string
           brand_model?: string | null
@@ -1383,6 +1389,10 @@ export type Database = {
       }
       accept_carry_offer: { Args: { p_offer_id: string }; Returns: undefined }
       claim_student_walkthrough: { Args: never; Returns: boolean }
+      relist_rental_vehicle: {
+        Args: { p_vehicle_id: string; p_available_from: string; p_available_until: string }
+        Returns: boolean
+      }
       get_ride_pickup: {
         Args: { p_booking_id: string; p_include_location?: boolean }
         Returns: Json

@@ -31,6 +31,7 @@ vi.mock("@/lib/supabase",()=>({supabase:{
       select:()=>query,
       eq:(f:string,v:string)=>{field=f;value=v;return query},
       in:()=>{field="vehicle_id";return query},
+      or:()=>query,
       order:async()=>({data:table==="vehicles" ? (field==="owner_id" && value==="owner" ? [{id:"vehicle-1",title:"QA Bicycle",status:"paused"}] : []) : table==="rental_requests" && (field==="renter_id" && value==="renter" || field==="vehicle_id" && state.role==="owner") ? [{...state.booking}] : [],error:null}),
     }
     return query
@@ -97,4 +98,42 @@ it("keeps actual renter and owner rental views on the same booking through compl
   } finally {
     act(()=>root.unmount()); host.remove(); vi.unstubAllGlobals()
   }
+})
+
+it("opens a fresh relist form without directly changing the listing and submits only confirmed dates", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT",true)
+  auth.user={id:"owner"};auth.profile={id:"owner",full_name:"QA Owner"};state.role="owner";state.query=new URLSearchParams("")
+  state.rpc.mockReset().mockResolvedValue({data:true,error:null})
+  const host=document.createElement("div");document.body.append(host);const root=createRoot(host)
+  const click=async(label:string)=>{
+    const button=Array.from(document.querySelectorAll("button")).find(b=>b.textContent?.trim()===label)
+    expect(button,label).toBeTruthy()
+    await act(async()=>button!.click())
+  }
+  const change=async(id:string,value:string)=>{
+    const input=document.getElementById(id) as HTMLInputElement
+    expect(input).toBeTruthy()
+    await act(async()=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!.call(input,value)
+      input.dispatchEvent(new Event("input",{bubbles:true}))
+      input.dispatchEvent(new Event("change",{bubbles:true}))
+    })
+  }
+  try {
+    await act(async()=>root.render(<RentPage/>))
+    await click("My Vehicles")
+    await click("Relist")
+    expect(document.body.textContent).toContain("Relist QA Bicycle")
+    expect(state.rpc.mock.calls.some(([name])=>name==="relist_rental_vehicle")).toBe(false)
+    expect((document.getElementById("relist-start") as HTMLInputElement).value).toBe("")
+    const button=Array.from(document.querySelectorAll("button")).find(b=>b.textContent==="Confirm relist")
+    expect(button?.disabled).toBe(true)
+    const local=(date:Date)=>new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16)
+    const start=local(new Date(Date.now()+3600000)),end=local(new Date(Date.now()+7200000))
+    await change("relist-start",start);await change("relist-end",end)
+    expect(button?.disabled).toBe(false)
+    await click("Confirm relist")
+    expect(state.rpc).toHaveBeenCalledWith("relist_rental_vehicle",{p_vehicle_id:"vehicle-1",p_available_from:new Date(start).toISOString(),p_available_until:new Date(end).toISOString()})
+    expect(document.getElementById("relist-start")).toBeNull()
+  } finally {act(()=>root.unmount());host.remove();vi.unstubAllGlobals()}
 })
