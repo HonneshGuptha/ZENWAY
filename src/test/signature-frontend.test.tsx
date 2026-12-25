@@ -18,7 +18,7 @@ vi.mock("@/context/AuthContext", () => ({ useAuth: () => ({
   isVerified: !!state.viewer, isPending: false, isUnverified: false,
 }) }))
 vi.mock("@/context/RouterContext", () => ({ useRouter: () => ({ navigate: state.navigate }) }))
-vi.mock("@/hooks/usePwaInstall", () => ({ usePwaInstall: () => ({ isInstallAvailable:false,canPromptInstall:false,isIos:false,triggerInstall:vi.fn() }) }))
+vi.mock("@/hooks/usePwaInstall", () => ({ usePwaInstall: () => ({ isInstalled:false,isInstallAvailable:false,canPromptInstall:false,isIos:false,triggerInstall:vi.fn() }) }))
 vi.mock("@/components/onboarding/FirstTimeWalkthrough", () => ({ FirstTimeWalkthrough: () => null }))
 vi.mock("@/components/ui/ZenwayMascot", () => ({ ZenwayMascot: () => null }))
 vi.mock("@/lib/studentRouteModules", () => ({ prefetchStudentRoute: vi.fn() }))

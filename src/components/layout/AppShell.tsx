@@ -29,14 +29,14 @@ export function AppShell({
   }
 
   return (
-    <div className={`min-h-screen bg-background text-foreground flex flex-col font-sans transition-colors duration-200 ${user ? "signature-student-shell" : "signature-guest-shell"}`}>
+    <div className={`bg-background text-foreground flex flex-col font-sans transition-colors duration-200 ${user ? "signature-student-shell" : "signature-guest-shell min-h-screen"}`}>
       {/* Global Header */}
       <Header currentTab={currentTab} onTabChange={handleTabChange} />
 
       {user && <div className="signature-toast-lane"><MascotNotificationToast inline /></div>}
 
       {/* Main Content Area: extra bottom clearance + safe-area-inset-bottom ensures final cards scroll above floating dock */}
-      <main className={`signature-main flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 ${user ? "pb-[calc(7.5rem+env(safe-area-inset-bottom))]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8"}`}>
+      <main className={`signature-main flex-1 min-w-0 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 ${user ? "pb-[calc(7.5rem+env(safe-area-inset-bottom))]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-8"}`}>
         {children}
       </main>
 

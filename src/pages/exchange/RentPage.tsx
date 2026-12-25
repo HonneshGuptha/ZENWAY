@@ -1,3 +1,4 @@
+import { matchesPickupLocation } from "@/constants/campus"
 import * as React from "react"
 import { motion } from "motion/react"
 import { supabase } from "@/lib/supabase"
@@ -833,7 +834,7 @@ export function RentPage() {
     const matchesSearch =
       !q ||
       v.title.toLowerCase().includes(q) ||
-      v.pickup_location.toLowerCase().includes(q) ||
+      matchesPickupLocation(v.pickup_location, q) ||
       v.brand_model?.toLowerCase().includes(q)
     return matchesType && matchesSearch
   })

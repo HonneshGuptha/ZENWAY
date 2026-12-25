@@ -95,3 +95,13 @@ export function resolveCampusLocation(name?: string | null): CampusLocation | nu
   }
   return null
 }
+
+/** Text search supports confirmed Peenya campus aliases, not arbitrary gate labels. */
+export function matchesPickupLocation(location: string, query: string): boolean {
+  const normalize = (value: string) => value.toLowerCase().trim().replace(/\s+/g, " ")
+  const value = normalize(location)
+  const term = normalize(query)
+  if (!term || value.includes(term)) return true
+  const isPeenyaTerm = /^(?:msruas |ruas |msramaiah )?peenya(?: rtc)?(?: campus)?$/.test(term) || term === "rtc campus"
+  return isPeenyaTerm && (value.includes("peenya") || value === "rtc campus")
+}

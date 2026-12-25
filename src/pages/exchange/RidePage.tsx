@@ -139,7 +139,7 @@ export function RidePage() {
   const { navigate, queryParams } = useRouter()
   const focusedBookingId = queryParams.get("booking")
 
-  const [activeTab, setActiveTab] = React.useState<"browse" | "manage">(queryParams.get("view") === "manage" ? "manage" : "browse")
+  const [activeTab, setActiveTab] = React.useState<"browse" | "driver" | "passenger">(() => queryParams.get("view") === "passenger" ? "passenger" : ["manage","driver"].includes(queryParams.get("view") || "") ? "driver" : "browse")
   const [feedDirection, setFeedDirection] = React.useState<"all" | RideDirection>("all")
   const [rides, setRides] = React.useState<RideWithDriver[]>([])
   const [incomingRequests, setIncomingRequests] = React.useState<RideRequestItem[]>([])
@@ -599,7 +599,7 @@ export function RidePage() {
       setJoinNotes("")
       await fetchUserRides()
       if (typeof bookingId === "string") openService(bookingId)
-      else setActiveTab("manage")
+      else setActiveTab("passenger")
     } catch (err: any) {
       console.error("[RidePage] Join request error:", err)
       toast.error(err.message || "Failed to request seat.")
@@ -881,7 +881,7 @@ export function RidePage() {
       className="max-w-6xl mx-auto space-y-6 pt-2 pb-28 sm:pb-32 px-4 sm:px-6"
     >
       {/* Header Banner */}
-      {focusedBookingId ? <ServiceWorkspaceHeader service="ride" record={focused && lifecycle(focused)} title={focused?.ride ? `${focused.ride.origin_name} → ${focused.ride.destination_name}` : undefined} role={focused ? (focusedIncoming ? "Driver" : "Passenger") : undefined} onBack={() => {setActiveTab("manage"); navigate("/ride")}} onHistory={() => navigate("/activity")} /> : <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
+      {focusedBookingId ? <ServiceWorkspaceHeader service="ride" record={focused && lifecycle(focused)} title={focused?.ride ? `${focused.ride.origin_name} → ${focused.ride.destination_name}` : undefined} role={focused ? (focusedIncoming ? "Driver" : "Passenger") : undefined} onBack={() => {const tab = focusedIncoming ? "driver" : "passenger"; setActiveTab(tab); navigate("/ride?view=" + tab)}} onHistory={() => navigate("/activity")} /> : <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
         <div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-primary/20 bg-primary/10 text-primary text-[11px] font-semibold">
             <Car className="size-3.5" />
@@ -911,31 +911,14 @@ export function RidePage() {
       {/* Tab Controls & Direction Filter */}
       {!focusedBookingId && <div className="space-y-3">
         <div className="flex items-center justify-between gap-4 flex-wrap">
-          <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setActiveTab("browse")}
-              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                displayedTab === "browse"
-                  ? "bg-card text-foreground shadow-xs font-bold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Available Rides ({displayedTab === "browse" ? filteredRides.length : rides.length})
-            </button>
-            {user && (
-              <button
-                type="button"
-                onClick={() => setActiveTab("manage")}
-                className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  activeTab === "manage"
-                    ? "bg-card text-foreground shadow-xs font-bold"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                My Rides & Seats ({visiblePublished.length + visibleSent.length + visibleIncoming.length})
+          <div className="grid grid-cols-3 gap-1 bg-muted/60 p-1 rounded-xl w-full sm:w-auto">
+            {([["browse", "Browse"], ...(user ? [["driver", "My Offered Rides"], ["passenger", "My Booked Rides"]] : [])] as const).map(([tab, label]) => (
+              <button key={tab} type="button" aria-pressed={activeTab === tab}
+                onClick={() => setActiveTab(tab as "browse" | "driver" | "passenger")}
+                className={`px-2 sm:px-4 min-h-11 rounded-lg text-xs font-semibold transition-colors ${activeTab === tab ? "bg-card shadow-xs text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+                {label}
               </button>
-            )}
+            ))}
           </div>
         </div>
 
@@ -1207,7 +1190,7 @@ export function RidePage() {
       {displayedTab !== "browse" && (
         <div className="space-y-8">
           {/* Driver: My Published Rides & Passenger Requests */}
-          {(!focusedBookingId || !!focusedIncoming) && <div className="space-y-4">
+          {(focusedBookingId ? !!focusedIncoming : activeTab === "driver") && <div className="space-y-4">
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
               <Car className="size-4 text-primary" />
               <span>{focusedBookingId ? "Ride details and actions" : "Rides You Are Driving"}</span>
@@ -1435,7 +1418,7 @@ export function RidePage() {
           </div>}
 
           {/* Passenger: My Seat Requests */}
-          {(!focusedBookingId || (!!focused && !focusedIncoming)) && <div className="space-y-4">
+          {(focusedBookingId ? (!!focused && !focusedIncoming) : activeTab === "passenger") && <div className="space-y-4">
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
               <Users className="size-4 text-primary" />
               <span>Your Seat Reservations (As Passenger)</span>
@@ -1647,7 +1630,7 @@ export function RidePage() {
               </div>
             )}
           </div>}
-          {focusedBookingId && !focused && <EmptyState mascotPose="ride" variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only authorized booking participants can open this workspace." actionLabel="Back to rides" onAction={() => {setActiveTab("manage"); navigate("/ride")}} />}
+          {focusedBookingId && !focused && <EmptyState mascotPose="ride" variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only authorized booking participants can open this workspace." actionLabel="Back to rides" onAction={() => {setActiveTab("browse"); navigate("/ride")}} />}
         </div>
       )}
 

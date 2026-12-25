@@ -77,14 +77,14 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
   const { navigate } = useRouter()
   const prefersReducedMotion = useReducedMotion()
   const { user, isVerified, isPending, isUnverified } = useAuth()
-  const { isInstallAvailable, canPromptInstall, isIos, triggerInstall } = usePwaInstall()
-  const [showIosInstallHint, setShowIosInstallHint] = React.useState(false)
+  const { isInstalled, canPromptInstall, isIos, triggerInstall } = usePwaInstall()
+  const [showInstallHint, setShowInstallHint] = React.useState(false)
 
   const handleInstallClick = () => {
     if (canPromptInstall) {
       void triggerInstall()
-    } else if (isIos) {
-      setShowIosInstallHint((prev) => !prev)
+    } else {
+      setShowInstallHint((prev) => !prev)
     }
   }
 
@@ -444,7 +444,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
           <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
             From search to campus meetup in three simple, privacy-first steps.
           </p>
-          {isInstallAvailable && (
+          {!isInstalled && (
             <div className="pt-2 flex flex-col items-center gap-2">
               <Button
                 type="button"
@@ -455,17 +455,17 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
                 <Download className="size-3.5 text-primary" />
                 <span>Install ZENWAY</span>
               </Button>
-              {showIosInstallHint && isIos && !canPromptInstall && (
+              {showInstallHint && !canPromptInstall && (
                 <div
                   role="status"
                   className="flex w-fit max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs text-foreground shadow-sm"
                 >
                   <Share className="size-3.5 shrink-0 text-primary" />
-                  <span>Tap Share → Add to Home Screen</span>
+                  <span>{isIos ? "Tap Share → Add to Home Screen" : "Open in Chrome or Brave, then use the browser menu → Install app or Add to Home screen (if available)."}</span>
                   <button
                     type="button"
                     aria-label="Close install hint"
-                    onClick={() => setShowIosInstallHint(false)}
+                    onClick={() => setShowInstallHint(false)}
                     className="ml-1 cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-foreground"
                   >
                     <X className="size-3" />

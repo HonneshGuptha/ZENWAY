@@ -136,7 +136,7 @@ export function CarryPage() {
   const { navigate, queryParams } = useRouter()
   const focusedBookingId = queryParams.get("booking")
 
-  const [activeTab, setActiveTab] = React.useState<"browse" | "manage">(queryParams.get("view") === "manage" ? "manage" : "browse")
+  const [activeTab, setActiveTab] = React.useState<"browse" | "requester" | "carrier">(() => queryParams.get("view") === "carrier" ? "carrier" : ["manage","requester"].includes(queryParams.get("view") || "") ? "requester" : "browse")
   const [requests, setRequests] = React.useState<CarryRequestWithDetails[]>([])
   const [incomingOffers, setIncomingOffers] = React.useState<CarryOfferItem[]>([])
   const [mySentOffers, setMySentOffers] = React.useState<CarryOfferItem[]>([])
@@ -454,7 +454,7 @@ export function CarryPage() {
       setOfferMessage("")
       setOfferEta("")
       await fetchUserCarryData()
-      setActiveTab("manage")
+      setActiveTab("carrier")
     } catch (err: any) {
       console.error("[CarryPage] Submit offer error:", err)
       toast.error(err.message || "Failed to submit offer.")
@@ -692,7 +692,7 @@ export function CarryPage() {
       className="max-w-6xl mx-auto space-y-6 pt-2 pb-28 sm:pb-32 px-4 sm:px-6"
     >
       {/* Header Banner */}
-      {focusedBookingId ? <ServiceWorkspaceHeader service="carry" record={focusedRequest ? lifecycle(focusedRequest) : focusedOffer ? offerLifecycle(focusedOffer) : undefined} title={focusedRequest?.item_title || focusedOffer?.request?.item_title} role={focusedRequest ? "Requester" : focusedOffer ? "Carrier" : undefined} onBack={() => {setActiveTab("manage"); navigate("/carry")}} onHistory={() => navigate("/activity")} /> : <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
+      {focusedBookingId ? <ServiceWorkspaceHeader service="carry" record={focusedRequest ? lifecycle(focusedRequest) : focusedOffer ? offerLifecycle(focusedOffer) : undefined} title={focusedRequest?.item_title || focusedOffer?.request?.item_title} role={focusedRequest ? "Requester" : focusedOffer ? "Carrier" : undefined} onBack={() => {const tab = focusedRequest ? "requester" : "carrier"; setActiveTab(tab); navigate("/carry?view=" + tab)}} onHistory={() => navigate("/activity")} /> : <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
         <div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-primary/20 bg-primary/10 text-primary text-[11px] font-semibold">
             <Package className="size-3.5" />
@@ -721,32 +721,15 @@ export function CarryPage() {
 
       {/* Tab Controls */}
       {!focusedBookingId && <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl">
-          <button
-            type="button"
-            onClick={() => setActiveTab("browse")}
-            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-              displayedTab === "browse"
-                ? "bg-card text-foreground shadow-xs font-bold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Available Requests ({filteredRequests.length})
-          </button>
-          {user && (
-            <button
-              type="button"
-              onClick={() => setActiveTab("manage")}
-              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "manage"
-                  ? "bg-card text-foreground shadow-xs font-bold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              My Requests & Offers ({visibleRequests.length + visibleOffers.length})
-            </button>
-          )}
-        </div>
+          <div className="grid grid-cols-3 gap-1 bg-muted/60 p-1 rounded-xl w-full sm:w-auto">
+            {([["browse", "Browse"], ...(user ? [["requester", "My Requests"], ["carrier", "My Deliveries"]] : [])] as const).map(([tab, label]) => (
+              <button key={tab} type="button" aria-pressed={activeTab === tab}
+                onClick={() => setActiveTab(tab as "browse" | "requester" | "carrier")}
+                className={`px-2 sm:px-4 min-h-11 rounded-lg text-xs font-semibold transition-colors ${activeTab === tab ? "bg-card shadow-xs text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
 
         {displayedTab === "browse" && (
           <div className="relative w-full sm:w-64">
@@ -952,7 +935,7 @@ export function CarryPage() {
       {displayedTab !== "browse" && (
         <div className="space-y-8">
           {/* Requester: My Requests & Incoming Offers */}
-          {(!focusedBookingId || !!focusedRequest) && <div className="space-y-4">
+          {(focusedBookingId ? !!focusedRequest : activeTab === "requester") && <div className="space-y-4">
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
               <Package className="size-4 text-primary" />
               <span>Deliveries You Requested</span>
@@ -1163,7 +1146,7 @@ export function CarryPage() {
           </div>}
 
           {/* Carrier: My Sent Offers */}
-          {(!focusedBookingId || !!focusedOffer) && <div className="space-y-4">
+          {(focusedBookingId ? !!focusedOffer : activeTab === "carrier") && <div className="space-y-4">
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
               <Truck className="size-4 text-primary" />
               <span>Deliveries You Offered to Carry</span>
@@ -1303,7 +1286,7 @@ export function CarryPage() {
               </div>
             )}
           </div>}
-          {focusedBookingId && !focusedRequest && !focusedOffer && <EmptyState mascotPose="carry" variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only authorized participants can open this workspace." actionLabel="Back to deliveries" onAction={() => {setActiveTab("manage"); navigate("/carry")}} />}
+          {focusedBookingId && !focusedRequest && !focusedOffer && <EmptyState mascotPose="carry" variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only authorized participants can open this workspace." actionLabel="Back to deliveries" onAction={() => {setActiveTab("browse"); navigate("/carry")}} />}
         </div>
       )}
 

@@ -33,7 +33,7 @@ export function BottomDock({ currentTab, onTabChange, canPrefetch = false }: Bot
     <div
       role="navigation"
       aria-label="Student Navigation Dock"
-      className="signature-navigation fixed bottom-4 sm:bottom-5 z-50 max-w-[95vw] rounded-full border border-border/80 zen-glass px-2 sm:px-2.5 py-1.5 sm:py-2 shadow-xl flex items-center gap-1 sm:gap-1.5 select-none mb-[env(safe-area-inset-bottom)]"
+      className="signature-navigation z-40 max-w-[95vw] rounded-full border border-border/80 zen-glass px-2 sm:px-2.5 py-1.5 sm:py-2 shadow-xl flex items-center gap-1 sm:gap-1.5 select-none"
     >
       {dockItems.map((item) => {
         const Icon = item.icon
