@@ -1,5 +1,5 @@
 import * as React from "react"
-import { motion, type Variants } from "motion/react"
+import { motion, useReducedMotion, type Variants } from "motion/react"
 import {
   KeyRound,
   Car,
@@ -16,7 +16,6 @@ import {
   Bike,
   Zap,
   Users,
-  ChevronRight,
   Shield,
   Download,
   Share,
@@ -76,22 +75,23 @@ const sectionRevealVariants: Variants = {
 
 export function HomeLanding({ onNavigate }: HomeLandingProps) {
   const { navigate } = useRouter()
+  const prefersReducedMotion = useReducedMotion()
   const { user, isVerified, isPending, isUnverified } = useAuth()
-  const { isInstallAvailable, canPromptInstall, isIos, triggerInstall } = usePwaInstall()
-  const [showIosInstallHint, setShowIosInstallHint] = React.useState(false)
+  const { isInstalled, canPromptInstall, isIos, triggerInstall } = usePwaInstall()
+  const [showInstallHint, setShowInstallHint] = React.useState(false)
 
   const handleInstallClick = () => {
     if (canPromptInstall) {
       void triggerInstall()
-    } else if (isIos) {
-      setShowIosInstallHint((prev) => !prev)
+    } else {
+      setShowInstallHint((prev) => !prev)
     }
   }
 
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id)
     if (el) {
-      el.scrollIntoView({ behavior: "smooth" })
+      el.scrollIntoView({ behavior: prefersReducedMotion ? "auto" : "smooth" })
     }
   }
 
@@ -108,141 +108,47 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
   }
 
   return (
-    <div className="space-y-24 sm:space-y-32 lg:space-y-40 pt-2 pb-16 overflow-x-hidden">
-      {/* =========================================================================
-          1. HERO SECTION (Supahero & 21st.dev Style Editorial Layout)
-         ========================================================================= */}
-      <section className="relative min-h-[calc(90vh-4.5rem)] flex flex-col justify-center py-6 sm:py-12 border-b border-border/50">
-        {/* Subtle Ambient Background Mesh */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 -z-10 opacity-30 dark:opacity-15 [mask-image:radial-gradient(ellipse_70%_60%_at_50%_35%,#000_60%,transparent_100%)]"
-          style={{
-            backgroundImage: `radial-gradient(circle at 1px 1px, var(--color-border) 1.2px, transparent 0)`,
-            backgroundSize: "32px 32px",
-          }}
+    <div className="signature-public space-y-16 sm:space-y-24 lg:space-y-28 pt-2 pb-16 overflow-x-hidden">
+      <section className="signature-hero" aria-labelledby="signature-hero-heading">
+        <img
+          className="signature-hero-image"
+          src="/assets/img/photo-f29678913-960.jpg"
+          alt=""
+          width={960}
+          height={638}
+          loading="eager"
+          fetchPriority="high"
+          decoding="async"
         />
-
+        <div className="signature-hero-shade" aria-hidden="true" />
         <motion.div
           variants={heroContainerVariants}
-          initial="hidden"
+          initial={prefersReducedMotion ? false : "hidden"}
           animate="visible"
-          className="space-y-10 sm:space-y-12"
+          className="signature-hero-content"
         >
-          {/* Top Pill, Editorial Display Headline & Value Proposition */}
-          <div className="max-w-4xl mx-auto text-center space-y-6">
-            {/* Campus Mobility Pill Badge */}
-            <motion.div variants={heroItemVariants} className="inline-flex justify-center">
-              <div className="inline-flex items-center gap-2 rounded-full border border-border/80 bg-[var(--accent-secondary)]/20 px-4 py-1 text-xs font-semibold text-foreground backdrop-blur-xs">
-                <span className="size-2 rounded-full bg-primary" />
-                <span className="tracking-tight uppercase text-[10px] tracking-[0.1em]">Verified Campus Peer Mobility</span>
-                <span className="text-muted-foreground/60">•</span>
-                <span className="text-muted-foreground text-[10px] tracking-[0.05em] uppercase hidden sm:inline">Zero Platform Cuts</span>
-              </div>
-            </motion.div>
-
-            {/* Massive Display Headline */}
-            <motion.h1
-              variants={heroItemVariants}
-              className="font-heading text-5xl sm:text-6xl md:text-7xl lg:text-8xl font-black tracking-tight sm:tracking-tighter text-foreground leading-[1.02]"
-            >
-              Campus mobility, <br />
-              <span className="text-primary">
-                reimagined for peers.
-              </span>
-            </motion.h1>
-
-            {/* Crisp 2-line Subheading */}
-            <motion.p
-              variants={heroItemVariants}
-              className="text-base sm:text-lg md:text-xl text-muted-foreground leading-relaxed max-w-2xl mx-auto font-normal"
-            >
-              Rent bicycles and scooters from verified classmates, split rides on daily commutes, and coordinate campus deliveries—with direct peer-to-peer UPI settlement and secure student contact handoffs.
-            </motion.p>
-
-            {/* High-Contrast Action CTAs */}
-            <motion.div
-              variants={heroItemVariants}
-              className="flex flex-wrap items-center justify-center gap-3.5 pt-2"
-            >
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.03, y: -2 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={handleGetStarted}
-                className="group inline-flex items-center justify-center gap-2 rounded-full bg-primary hover:bg-primary/95 text-primary-foreground font-semibold px-8 py-3.5 text-sm sm:text-base shadow-md hover:shadow-xl transition-all cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <span>{user ? (isVerified ? "Explore Fleet" : "Complete Verification") : "Get Started Free"}</span>
-                <ArrowRight className="size-4 transition-transform duration-200 group-hover:translate-x-1" />
-              </motion.button>
-
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.02, y: -1 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={() => scrollToSection("services")}
-                className="inline-flex items-center justify-center gap-2 rounded-full border border-border/80 hover:bg-muted/70 text-foreground font-medium px-7 py-3.5 text-sm sm:text-base transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring backdrop-blur-xs"
-              >
-                <span>Explore Services</span>
-                <ChevronRight className="size-4 text-muted-foreground" />
-              </motion.button>
-            </motion.div>
-
-            {/* Clean Proof Metrics Strip */}
-            <motion.div
-              variants={heroItemVariants}
-              className="grid grid-cols-3 gap-6 pt-6 max-w-lg mx-auto border-t border-border/50 text-left"
-            >
-              <div className="space-y-0.5">
-                <span className="font-mono text-xl sm:text-2xl font-bold text-foreground">Verified</span>
-                <p className="text-[11px] sm:text-xs text-muted-foreground leading-tight">Student Access Only</p>
-              </div>
-              <div className="space-y-0.5">
-                <span className="font-mono text-xl sm:text-2xl font-bold text-primary">3 Modes</span>
-                <p className="text-[11px] sm:text-xs text-muted-foreground leading-tight">Rent, Ride &amp; Carry</p>
-              </div>
-              <div className="space-y-0.5">
-                <span className="font-mono text-xl sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400">Direct</span>
-                <p className="text-[11px] sm:text-xs text-muted-foreground leading-tight">Peer UPI &amp; Handoff</p>
-              </div>
-            </motion.div>
-          </div>
-
-          {/* Framed Cinematic Hero Visual Showcase (Real Campus Mobility Photograph) */}
-          <motion.div
-            variants={heroItemVariants}
-            className="relative mx-auto max-w-5xl rounded-3xl border border-border/80 bg-card/60 p-2 sm:p-3 shadow-2xl backdrop-blur-xs overflow-hidden group"
-          >
-            <div className="relative overflow-hidden rounded-2xl aspect-16/9 sm:aspect-21/9 bg-muted/20">
-              <img
-                src="/assets/img/photo-f29678913-960.jpg"
-                alt="Student bicycle mobility on campus"
-                className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.02]"
-                loading="eager"
-                decoding="async"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-background/90 via-background/20 to-transparent pointer-events-none" />
-
-              {/* High-Fidelity Bottom Telemetry Bar */}
-              <div className="absolute bottom-3 left-3 right-3 sm:bottom-4 sm:left-4 sm:right-4 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 bg-background/90 backdrop-blur-md px-3 py-1.5 rounded-lg text-xs font-semibold text-foreground border border-border/60 shadow-xs">
-                    <MapPin className="size-3.5 text-primary" />
-                    Central Campus • Engineering Quad
-                  </span>
-                  <span className="hidden sm:inline-flex items-center gap-1 bg-background/80 backdrop-blur-md px-2.5 py-1.5 rounded-lg text-xs font-medium text-muted-foreground border border-border/50">
-                    <ShieldCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                    ID Verified Station
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold bg-primary text-primary-foreground px-3 py-1.5 rounded-lg shadow-xs">
-                    From ₹15/hr
-                  </span>
-                </div>
-              </div>
-            </div>
+          <motion.p variants={heroItemVariants} className="signature-hero-eyebrow">
+            <ShieldCheck className="size-4" aria-hidden="true" /> Verified student mobility
+          </motion.p>
+          <motion.h1 id="signature-hero-heading" variants={heroItemVariants} className="signature-display">
+            Campus movement,<br /><em>unhurried.</em>
+          </motion.h1>
+          <motion.p variants={heroItemVariants} className="signature-hero-description">
+            Borrow a classmate’s bicycle or scooter between lectures, share a carpool, or carry an errand across campus—with direct peer UPI payments.
+          </motion.p>
+          <motion.div variants={heroItemVariants} className="signature-action-tray">
+            <button type="button" className="signature-action signature-rent" onClick={() => onNavigate("rent")}>
+              <Bike className="size-4" aria-hidden="true" /> Rent a Vehicle
+            </button>
+            <button type="button" className="signature-action signature-ride" onClick={() => onNavigate("ride")}>
+              <Car className="size-4" aria-hidden="true" /> Share a Ride
+            </button>
+            <button type="button" className="signature-action signature-carry" onClick={() => onNavigate("carry")}>
+              <Package className="size-4" aria-hidden="true" /> Carry an Errand
+            </button>
+            <button type="button" className="signature-action signature-join" onClick={handleGetStarted}>
+              {user ? (isVerified ? "Explore Fleet" : "Complete Verification") : "Join Campus"} <ArrowRight className="size-4" aria-hidden="true" />
+            </button>
           </motion.div>
         </motion.div>
       </section>
@@ -256,13 +162,13 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
           initial="hidden"
           whileInView="visible"
           viewport={{ once: true, amount: 0.2 }}
-          className="text-center max-w-2xl mx-auto space-y-3"
+          className="max-w-3xl space-y-3"
         >
           <Badge variant="outline" className="font-mono text-[11px] uppercase tracking-wider text-primary border-primary/25 bg-primary/5">
             Core Exchange Ecosystem
           </Badge>
-          <h2 className="font-heading text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-foreground">
-            Three services, one unified campus network
+          <h2 className="signature-section-title text-foreground">
+            Three ways to move across campus
           </h2>
           <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
             Everything you need to commute, explore, and move essentials across university grounds.
@@ -287,7 +193,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
                   <KeyRound className="size-6" />
                 </div>
                 <span className="font-mono text-xs font-bold uppercase text-primary tracking-widest bg-primary/10 px-3 py-1 rounded-full">
-                  01 / RENT
+                  RENT
                 </span>
               </div>
 
@@ -304,7 +210,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
               <div className="flex flex-wrap gap-2 pt-1">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-muted/80 px-3 py-1.5 rounded-lg text-foreground border border-border/60">
                   <Bike className="size-3.5 text-primary" />
-                  Bicycles (₹15/hr)
+                  Bicycles
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-muted/80 px-3 py-1.5 rounded-lg text-foreground border border-border/60">
                   <Zap className="size-3.5 text-amber-500" />
@@ -364,7 +270,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
                   <Car className="size-6" />
                 </div>
                 <span className="font-mono text-xs font-bold uppercase text-emerald-700 dark:text-emerald-300 tracking-widest bg-emerald-500/10 px-3 py-1 rounded-full">
-                  02 / RIDE
+                  RIDE
                 </span>
               </div>
 
@@ -379,6 +285,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
 
               {/* Route Matching Snippet */}
               <div className="p-3.5 rounded-xl border border-border/70 bg-muted/40 space-y-2 text-xs">
+                <p className="text-[11px] font-semibold text-muted-foreground">Illustrative route, not a live listing</p>
                 <div className="flex items-center justify-between font-semibold text-foreground">
                   <div className="flex items-center gap-1.5">
                     <Users className="size-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -387,7 +294,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
                   <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">₹40/seat</span>
                 </div>
                 <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                  <span>Departure: Today, 5:30 PM</span>
+                  <span>Example departure: 5:30 PM</span>
                   <span>2 seats open</span>
                 </div>
               </div>
@@ -421,7 +328,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
                   <Package className="size-6" />
                 </div>
                 <span className="font-mono text-xs font-bold uppercase text-foreground tracking-widest bg-[var(--accent-secondary)]/20 px-3 py-1 rounded-full">
-                  03 / CARRY
+                  CARRY
                 </span>
               </div>
 
@@ -482,10 +389,10 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
 
               <div className="space-y-2">
                 <h3 className="font-heading text-2xl font-extrabold text-foreground">
-                  Anti-Scraping Contact Protection
+                  Verified Contact Access
                 </h3>
                 <p className="text-sm text-muted-foreground leading-relaxed">
-                  Student phone numbers and WhatsApp links remain confidential and protected by backend privacy controls until an exchange request is formally accepted by the owner. No scrapers, no spam, and zero public data leaks.
+                  Phone numbers are not shown on public listings. Authorized participants can request verified contact details after acceptance, subject to current standing and booking status.
                 </p>
               </div>
 
@@ -493,9 +400,9 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
                 <div className="p-3 rounded-xl bg-background/60 border border-border/60 space-y-1">
                   <span className="font-semibold text-foreground flex items-center gap-1.5">
                     <Send className="size-3 text-emerald-600 dark:text-emerald-400" />
-                    Instant Email Alerts
+                    In-app Updates
                   </span>
-                  <p className="text-[11px] text-muted-foreground">Automated database email notifications trigger immediately.</p>
+                  <p className="text-[11px] text-muted-foreground">Booking and exchange updates appear in your ZENWAY notifications.</p>
                 </div>
                 <div className="p-3 rounded-xl bg-background/60 border border-border/60 space-y-1">
                   <span className="font-semibold text-foreground flex items-center gap-1.5">
@@ -537,7 +444,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
           <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
             From search to campus meetup in three simple, privacy-first steps.
           </p>
-          {isInstallAvailable && (
+          {!isInstalled && (
             <div className="pt-2 flex flex-col items-center gap-2">
               <Button
                 type="button"
@@ -548,17 +455,17 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
                 <Download className="size-3.5 text-primary" />
                 <span>Install ZENWAY</span>
               </Button>
-              {showIosInstallHint && isIos && !canPromptInstall && (
+              {showInstallHint && !canPromptInstall && (
                 <div
                   role="status"
                   className="flex w-fit max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs text-foreground shadow-sm"
                 >
                   <Share className="size-3.5 shrink-0 text-primary" />
-                  <span>Tap Share → Add to Home Screen</span>
+                  <span>{isIos ? "Tap Share → Add to Home Screen" : "Open in Chrome or Brave, then use the browser menu → Install app or Add to Home screen (if available)."}</span>
                   <button
                     type="button"
                     aria-label="Close install hint"
-                    onClick={() => setShowIosInstallHint(false)}
+                    onClick={() => setShowInstallHint(false)}
                     className="ml-1 cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-foreground"
                   >
                     <X className="size-3" />
@@ -622,15 +529,15 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
             </div>
             <div className="space-y-2">
               <h3 className="font-heading text-lg font-bold text-foreground">
-                Automated Email Approval
+                Review and Confirm
               </h3>
               <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                The listing owner receives an automated notification email via database webhook to approve or decline the exchange immediately.
+                The listing owner receives an in-app request and can review, approve or decline the exchange in ZENWAY.
               </p>
             </div>
             <div className="pt-2 flex items-center gap-2 text-xs text-muted-foreground font-medium border-t border-border/50">
               <Send className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Instant Email Alerts</span>
+              <span>In-app Updates</span>
             </div>
           </motion.div>
 
@@ -1012,7 +919,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
             <span className="font-mono text-muted-foreground/60">•</span>
             <span className="font-mono text-[10px]">Verified &amp; Student-Protected</span>
             <span className="font-mono text-muted-foreground/60">•</span>
-            <span className="font-mono text-[10px]">Instant Email Alerts</span>
+            <span className="font-mono text-[10px]">In-app Updates</span>
           </div>
         </div>
       </footer>

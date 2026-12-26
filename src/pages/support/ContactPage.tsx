@@ -6,30 +6,23 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { Mail, MapPin, Send, ArrowLeft, Loader2 } from "lucide-react"
-import { toast } from "sonner"
+import { Mail, Send, ArrowLeft } from "lucide-react"
+import { SUPPORT_EMAIL, buildSupportMailto } from "@/lib/supportContact"
 import { pageTransitionVariants } from "@/lib/motion"
 
 export function ContactPage() {
   const { navigate } = useRouter()
   const [subject, setSubject] = React.useState("")
   const [message, setMessage] = React.useState("")
-  const [isSending, setIsSending] = React.useState(false)
+  const [draftOpened, setDraftOpened] = React.useState(false)
+  const mailto = buildSupportMailto(subject, message)
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!subject.trim() || !message.trim()) {
-      toast.error("Please fill in subject and message.")
-      return
-    }
+    if (!mailto) return
+    window.location.href = mailto
+    setDraftOpened(true)
 
-    setIsSending(true)
-    setTimeout(() => {
-      setIsSending(false)
-      toast.success("Message received by Campus Operations. We will reply to your registered campus email.")
-      setSubject("")
-      setMessage("")
-    }, 800)
   }
 
   return (
@@ -44,7 +37,7 @@ export function ContactPage() {
         <div className="flex items-center gap-2">
           <Mail className="size-6 text-primary" />
           <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground">
-            Contact Campus Operations
+            Contact ZENWAY Support
           </h1>
         </div>
         <Button variant="ghost" size="sm" onClick={() => navigate("/")} className="gap-1.5 text-xs cursor-pointer">
@@ -57,36 +50,21 @@ export function ContactPage() {
         <div className="space-y-4">
           <Card className="border-border/80 p-5 space-y-3">
             <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-primary/10 text-primary">
-                <MapPin className="size-4" />
-              </div>
-              <div>
-                <span className="text-[10px] uppercase font-mono text-muted-foreground block">Campus Hub</span>
-                <span className="text-xs font-bold text-foreground">Peenya Campus Desk</span>
-              </div>
-            </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              470-P, Peenya Industrial Area 4th Phase, Peenya, Bengaluru – 560058, Karnataka
-            </p>
-          </Card>
-
-          <Card className="border-border/80 p-5 space-y-3">
-            <div className="flex items-center gap-3">
               <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-600">
                 <Mail className="size-4" />
               </div>
               <div>
                 <span className="text-[10px] uppercase font-mono text-muted-foreground block">Email Desk</span>
                 <a
-                  href="mailto:zenway.campusmobility@gmail.com"
+                  href={`mailto:${SUPPORT_EMAIL}`}
                   className="text-xs font-bold text-foreground hover:underline block break-all"
                 >
-                  zenway.campusmobility@gmail.com
+                  {SUPPORT_EMAIL}
                 </a>
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              Response time within 24 hours during working campus days.
+              For verification, account privacy, booking and safety questions. Do not include passwords or identity document images.
             </p>
           </Card>
         </div>
@@ -94,9 +72,9 @@ export function ContactPage() {
         <div className="md:col-span-2">
           <Card className="border-border/80 shadow-xs">
             <CardHeader className="pb-4">
-              <CardTitle className="text-base font-bold">Send Direct Inquiry</CardTitle>
+              <CardTitle className="text-base font-bold">Prepare an Email Inquiry</CardTitle>
               <CardDescription className="text-xs">
-                Submit questions regarding verification, vehicle listings, safety, or partnership opportunities.
+                Compose a message here, then review and send it from your own email app. ZENWAY does not send it automatically.
               </CardDescription>
             </CardHeader>
             <form onSubmit={handleSubmit}>
@@ -107,7 +85,8 @@ export function ContactPage() {
                     id="contact-sub"
                     placeholder="e.g. Question about vehicle verification status"
                     value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
+                    maxLength={120}
+                    onChange={(e) => { setSubject(e.target.value); setDraftOpened(false) }}
                     required
                     className="text-xs h-9"
                   />
@@ -117,9 +96,10 @@ export function ContactPage() {
                   <Label htmlFor="contact-msg" className="text-xs font-medium">Message *</Label>
                   <Textarea
                     id="contact-msg"
-                    placeholder="Please include relevant booking IDs, student IDs, or listing details..."
+                    placeholder="Include a booking or listing reference if relevant. Avoid sensitive personal information."
                     value={message}
-                    onChange={(e) => setMessage(e.target.value)}
+                    maxLength={1500}
+                    onChange={(e) => { setMessage(e.target.value); setDraftOpened(false) }}
                     required
                     className="text-xs min-h-[120px]"
                   />
@@ -127,21 +107,13 @@ export function ContactPage() {
 
                 <Button
                   type="submit"
-                  disabled={isSending}
+                  disabled={!mailto}
                   className="w-full sm:w-auto text-xs font-semibold gap-1.5 cursor-pointer shadow-xs"
                 >
-                  {isSending ? (
-                    <>
-                      <Loader2 className="size-3.5 animate-spin" />
-                      <span>Sending Inquiry...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Send className="size-3.5" />
-                      <span>Send to Operations Desk</span>
-                    </>
-                  )}
+                  <Send className="size-3.5" />
+                  <span>Open email draft</span>
                 </Button>
+                {draftOpened && <p role="status" className="text-xs text-muted-foreground">Your email app may open. Nothing has been sent by ZENWAY. If no app opens, copy the text and send it to the email address shown.</p>}
               </CardContent>
             </form>
           </Card>

@@ -1,3 +1,4 @@
+import { notificationWorkspaceUrl } from "@/utils/serviceWorkspace"
 import * as React from "react"
 import { motion } from "motion/react"
 import { useNotifications } from "@/context/NotificationContext"
@@ -49,7 +50,7 @@ function getServiceIcon(type?: string) {
   return <Bell className="size-4 text-primary" />
 }
 
-export function MascotNotificationToast() {
+export function MascotNotificationToast({ inline = false }: { inline?: boolean }) {
   const {
     activeMascotNotification,
     dismissActiveNotification,
@@ -131,12 +132,14 @@ export function MascotNotificationToast() {
       navigate(activeMascotNotification.actionUrl)
     } else {
       const type = activeMascotNotification.type?.toLowerCase() || ""
-      if (type.includes("rent")) navigate("/rent")
+      const workspace = notificationWorkspaceUrl(type, activeMascotNotification.data)
+      if (workspace) navigate(workspace)
+      else if (type.includes("rent")) navigate("/rent")
       else if (type.includes("ride")) navigate("/ride")
       else if (type.includes("carry")) navigate("/carry")
       else navigate("/activity")
     }
-    triggerKickDismiss()
+    dismissActiveNotification()
   }
 
   // Animation variants
@@ -202,18 +205,18 @@ export function MascotNotificationToast() {
 
   return (
     <div
-      className="fixed top-4 inset-x-4 max-w-sm sm:max-w-md sm:right-6 sm:inset-x-auto sm:top-5 z-[100] pointer-events-none select-none"
+      className={inline ? "w-full max-w-lg ml-auto px-3 py-2 pointer-events-none select-none" : "fixed top-20 inset-x-4 max-w-sm sm:max-w-md sm:right-6 sm:inset-x-auto z-[100] pointer-events-none select-none"}
       role="region"
       aria-label="Campus Mascot Notifications"
     >
-      <div className="relative flex flex-col items-end">
+      <div className={inline ? "relative flex items-center gap-2" : "relative flex flex-col items-end"}>
         {/* Animated Mascot Dropping Down / Striking */}
         <motion.div
           key={`mascot-${activeMascotNotification.id}`}
           variants={mascotVariants}
           initial="initial"
           animate={isKicking ? "kickExit" : "animate"}
-          className="relative -mb-3.5 mr-6 z-20 pointer-events-none"
+          className={inline ? "relative shrink-0 z-20 pointer-events-none" : "relative -mb-3.5 mr-6 z-20 pointer-events-none"}
         >
           <MascotKickVector
             pose={isKicking ? "kick" : "hover"}
@@ -239,11 +242,18 @@ export function MascotNotificationToast() {
           variants={cardVariants}
           initial="initial"
           animate={isKicking ? "kickExit" : "animate"}
+          drag="x"
+          dragConstraints={{ left: 0, right: 0 }}
+          dragElastic={0.55}
+          onDragEnd={(_, info) => {
+            if (Math.abs(info.offset.x) >= 65 || Math.abs(info.velocity.x) >= 700) dismissActiveNotification()
+          }}
+          style={{ touchAction: "pan-y" }}
           onMouseEnter={() => setIsHoverPaused(true)}
           onMouseLeave={() => setIsHoverPaused(false)}
           onFocus={() => setIsHoverPaused(true)}
           onBlur={() => setIsHoverPaused(false)}
-          className={`pointer-events-auto relative w-full rounded-2xl border shadow-2xl p-4 text-foreground overflow-hidden backdrop-blur-md ${
+          className={`pointer-events-auto relative min-w-0 w-full rounded-2xl border shadow-2xl p-4 text-foreground overflow-hidden backdrop-blur-md ${
             activeMascotNotification.type?.toLowerCase().includes("error")
               ? "border-red-500/40 bg-card/95"
               : "border-border/80 bg-card/95"
@@ -304,7 +314,7 @@ export function MascotNotificationToast() {
             {/* Dismiss Button */}
             <button
               type="button"
-              onClick={triggerKickDismiss}
+              onClick={dismissActiveNotification}
               aria-label="Dismiss notification"
               className="size-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >

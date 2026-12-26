@@ -30,40 +30,44 @@ export function TermsPage() {
       </div>
 
       <Card className="border-border/80 shadow-xs">
-        <CardContent className="p-6 sm:p-8 space-y-6 text-xs text-muted-foreground leading-relaxed">
+        <CardContent className="p-5 sm:p-8 space-y-6 text-sm text-muted-foreground leading-relaxed">
           <section className="space-y-2">
             <h2 className="text-sm font-bold text-foreground">1. Campus Community Eligibility</h2>
             <p>
-              ZENWAY is an exclusive university peer-to-peer mobility and transit exchange designed specifically for students, faculty, and accredited campus members. All accounts require valid university institutional email confirmation and campus administrator verification.
+              ZENWAY is a student peer-to-peer mobility exchange. Students register with an email account, select their university and complete the applicable student verification before using exchange services.
             </p>
           </section>
 
           <section className="space-y-2">
             <h2 className="text-sm font-bold text-foreground">2. Vehicle Rental & Micro-Mobility (RENT)</h2>
             <p>
-              Owners listing bicycles, electric scooters, motorcycles, or cars must ensure the equipment is roadworthy and complies with local traffic laws. Renters assume full responsibility for equipment care during the confirmed booking interval.
+              Owners listing bicycles, electric scooters, motorcycles, or cars must ensure the equipment is roadworthy and complies with local traffic laws. Renters must care for the equipment during the confirmed booking interval and meet the applicable driving-licence eligibility checks. The parties should agree on handover and return arrangements.
             </p>
           </section>
 
           <section className="space-y-2">
             <h2 className="text-sm font-bold text-foreground">3. Ride-Sharing & Carpooling (RIDE)</h2>
             <p>
-              RIDE facilitates non-commercial carpooling and cost-sharing strictly among campus peers. Drivers must hold a valid driver's license. Price contributions are restricted to proportional fuel and toll expense reimbursement.
+              RIDE facilitates non-commercial carpooling and cost-sharing strictly among campus peers. Drivers must hold a valid driver's license. The listed contribution is shown before the passenger requests a seat.
             </p>
           </section>
 
           <section className="space-y-2">
             <h2 className="text-sm font-bold text-foreground">4. Peer Package Transport (CARRY)</h2>
             <p>
-              CARRY connects students needing academic materials, lab items, or dorm deliveries across campus. Transport of hazardous, illegal, or prohibited materials is strictly prohibited and results in immediate permanent suspension and campus disciplinary referral.
+              CARRY connects students needing academic materials, lab items, or dorm deliveries across campus. Transport of hazardous, illegal, or prohibited materials is prohibited and may be reviewed through the reporting and moderation process.
             </p>
           </section>
 
           <section className="space-y-2">
             <h2 className="text-sm font-bold text-foreground">5. Zero Tolerance for Misconduct</h2>
             <p>
-              Campus safety is ZENWAY's paramount directive. Any harassment, dangerous driving, discrimination, or fraud reported via the safety queue will trigger immediate account suspension and review by university authorities.
+              Campus safety is ZENWAY's paramount directive. Report harassment, dangerous driving, discrimination or suspected fraud using the available reporting tools. Reports are reviewed through the administrator workflow.
             </p>
+          </section>
+          <section className="space-y-2">
+            <h2 className="text-sm font-bold text-foreground">6. Peer Payments and Disputes</h2>
+            <p>Payments are made directly between participants using their chosen UPI app. ZENWAY records the participants’ payment and receipt confirmations; it does not hold funds in escrow or independently confirm bank transfers. Review the booking amount before committing. Use the booking’s dispute or report action if a payment, cancellation or service issue cannot be resolved.</p>
           </section>
         </CardContent>
       </Card>

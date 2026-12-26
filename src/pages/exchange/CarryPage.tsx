@@ -42,6 +42,7 @@ import { deduplicateById } from "@/utils/deduplicate"
 import { pageTransitionVariants } from "@/lib/motion"
 import { formatReadableDateTime } from "@/utils/formatters"
 import { LocationPickerModal } from "@/components/location/LocationPickerModal"
+import { resolveCampusLocation } from "@/constants/campus"
 import { CampusMap } from "@/components/location/CampusMap"
 import { StudentPublicProfileModal } from "@/components/profile/StudentPublicProfileModal"
 import { ReportModal } from "@/components/safety/ReportModal"
@@ -49,6 +50,8 @@ import { CancellationModal } from "@/components/exchange/CancellationModal"
 import { DisputeModal } from "@/components/exchange/DisputeModal"
 import { ContactHandoffCard } from "@/components/ContactHandoffCard"
 import { StatusBadge } from "@/components/ui/StatusBadge"
+import { ServiceWorkspaceHeader, ServiceWorkspaceLink } from "@/components/exchange/ServiceWorkspace"
+import { isOperationalService, serviceWorkspaceUrl } from "@/utils/serviceWorkspace"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { useProfileGuard } from "@/hooks/useProfileGuard"
 import { ProfileCompletionModal } from "@/components/profile/ProfileCompletionModal"
@@ -62,7 +65,7 @@ import {
   confirmCarryDelivery,
   confirmCarryPaymentReceived,
   evaluateCarryDeliveryState,
-  markCarryInTransit,
+  confirmCarryPickup,
   reportCarryPaymentSent,
 } from "@/services/carryDeliveryService"
 
@@ -82,6 +85,7 @@ interface CarryRequestWithDetails {
   reward_amount: number
   pickup_photo_path: string | null
   status: "open" | "accepted" | "in_transit" | "delivered" | "cancelled"
+  pickup_handed_over_at?: string | null
   requester_confirmed_at?: string | null
   carrier_confirmed_at?: string | null
   payment_status?: string | null
@@ -115,6 +119,7 @@ interface CarryOfferItem {
     status: string
     requester_id?: string
     assigned_carrier_id?: string | null
+    pickup_handed_over_at?: string | null
     requester_confirmed_at?: string | null
     carrier_confirmed_at?: string | null
     payment_status?: string | null
@@ -130,13 +135,27 @@ interface CarryOfferItem {
 export function CarryPage() {
   const { user, profile, isVerified } = useAuth()
   const userId = user?.id
-  const { navigate } = useRouter()
+  const { navigate, queryParams } = useRouter()
+  const focusedBookingId = queryParams.get("booking")
 
-  const [activeTab, setActiveTab] = React.useState<"browse" | "manage">("browse")
+  const [activeTab, setActiveTab] = React.useState<"browse" | "requester" | "carrier">(() => queryParams.get("view") === "carrier" ? "carrier" : ["manage","requester"].includes(queryParams.get("view") || "") ? "requester" : "browse")
   const [requests, setRequests] = React.useState<CarryRequestWithDetails[]>([])
   const [incomingOffers, setIncomingOffers] = React.useState<CarryOfferItem[]>([])
   const [mySentOffers, setMySentOffers] = React.useState<CarryOfferItem[]>([])
   const [myRequests, setMyRequests] = React.useState<CarryRequestWithDetails[]>([])
+  const lifecycle = (req: CarryRequestWithDetails) => ({status: req.status, paymentStatus: req.payment_status, amount: req.reward_amount})
+  const offerLifecycle = (offer: CarryOfferItem) => ({
+    status: offer.status === "accepted" ? offer.request?.status || offer.status : offer.status,
+    paymentStatus: offer.status === "accepted" ? offer.request?.payment_status : null,
+    amount: offer.request?.reward_amount,
+  })
+  const openService = (id: string) => navigate(serviceWorkspaceUrl("carry", id))
+  const focusedRequest = myRequests.find(req => req.id === focusedBookingId && req.requester_id === userId)
+  const focusedOffer = mySentOffers.find(offer => offer.request_id === focusedBookingId && offer.carrier_id === userId)
+  const visibleRequests = myRequests.filter(req => req.requester_id === userId && (focusedBookingId ? req.id === focusedBookingId : isOperationalService(lifecycle(req))))
+  const visibleOffers = mySentOffers.filter(offer => offer.carrier_id === userId && (focusedBookingId ? offer.request_id === focusedBookingId : isOperationalService(offerLifecycle(offer))))
+  const visibleIncoming = incomingOffers.filter(offer => offer.status === "pending" && visibleRequests.some(req => req.id === offer.request_id && req.status === "open"))
+  const displayedTab = focusedBookingId ? "detail" : activeTab
   const [isLoading, setIsLoading] = React.useState(true)
   const [fetchError, setFetchError] = React.useState<string | null>(null)
   const [actionLoadingId, setActionLoadingId] = React.useState<string | null>(null)
@@ -179,6 +198,8 @@ export function CarryPage() {
   const [viewProfileStudentId, setViewProfileStudentId] = React.useState<string | null>(null)
   const [reportTarget, setReportTarget] = React.useState<{ id: string; title: string; type: "user" | "carry" } | null>(null)
   const [routePreviewCarry, setRoutePreviewCarry] = React.useState<CarryRequestWithDetails | null>(null)
+  const routePickup = React.useMemo(() => resolveCampusLocation(routePreviewCarry?.pickup_location), [routePreviewCarry?.pickup_location])
+  const routeDestination = React.useMemo(() => resolveCampusLocation(routePreviewCarry?.delivery_location), [routePreviewCarry?.delivery_location])
 
   // Cancellation & Dispute Modals
   const [cancelModalState, setCancelModalState] = React.useState<{ isOpen: boolean; requestId: string; title: string }>({
@@ -261,7 +282,7 @@ export function CarryPage() {
             id, requester_id, assigned_carrier_id, accepted_offer_id, item_title,
             item_description, item_size, pickup_location, delivery_location,
             needed_by, reward_amount, pickup_photo_path, status,
-            requester_confirmed_at, carrier_confirmed_at, payment_status, payment_arrangement, created_at, updated_at,
+            pickup_handed_over_at, requester_confirmed_at, carrier_confirmed_at, payment_status, payment_arrangement, created_at, updated_at,
             carrier:public_profiles!carry_requests_assigned_carrier_id_fkey(full_name, upi_id)
           `)
           .eq("requester_id", user.id)
@@ -272,7 +293,7 @@ export function CarryPage() {
             id, request_id, carrier_id, message, proposed_delivery_time, status, created_at,
             request:carry_requests!carry_offers_request_id_fkey(
               item_title, pickup_location, delivery_location, reward_amount, status,
-              requester_id, assigned_carrier_id, requester_confirmed_at, carrier_confirmed_at, payment_status, payment_arrangement, updated_at
+              requester_id, assigned_carrier_id, pickup_handed_over_at, requester_confirmed_at, carrier_confirmed_at, payment_status, payment_arrangement, updated_at
             ),
             carrier:public_profiles!carry_offers_carrier_id_fkey(full_name, university_name)
           `)
@@ -324,8 +345,8 @@ export function CarryPage() {
 
   useRealtimeInvalidation({
     enabled: Boolean(userId && isVerified),
-    topic: activeTab === "browse" ? "carry-browse" : `carry-manage:${userId ?? ""}`,
-    onRefresh: activeTab === "browse" ? () => fetchCarryRequests(true) : fetchUserCarryData,
+    topic: displayedTab === "browse" ? "carry-browse" : `carry-manage:${userId ?? ""}`,
+    onRefresh: displayedTab === "browse" ? () => fetchCarryRequests(true) : fetchUserCarryData,
     cleanupScope: "carry",
     logLabel: "CarryPage",
   })
@@ -430,11 +451,12 @@ export function CarryPage() {
       if (error) throw error
 
       toast.success("Offer submitted! The requester will review your proposal.")
+      openService(offeringRequest.id)
       setOfferingRequest(null)
       setOfferMessage("")
       setOfferEta("")
       await fetchUserCarryData()
-      setActiveTab("manage")
+      setActiveTab("carrier")
     } catch (err: any) {
       console.error("[CarryPage] Submit offer error:", err)
       toast.error(err.message || "Failed to submit offer.")
@@ -459,6 +481,8 @@ export function CarryPage() {
       })
       if (error) throw error
       toast.success("Offer accepted! Carrier has been assigned.")
+      const requestId = incomingOffers.find(offer => offer.id === offerId)?.request_id
+      if (requestId) openService(requestId)
       await fetchUserCarryData()
       await fetchCarryRequests()
     } catch (err: any) {
@@ -470,14 +494,14 @@ export function CarryPage() {
     }
   }
 
-  // Update Status: In Transit (Assigned Carrier only)
-  const handleMarkInTransit = async (requestId: string) => {
+  // Sender handover, then assigned-carrier pickup; server locks and authorizes the transition.
+  const handleConfirmPickup = async (requestId: string) => {
     if (actionLoadingIdRef.current) return
     try {
       actionLoadingIdRef.current = requestId
       setActionLoadingId(requestId)
-      await markCarryInTransit(requestId)
-      toast.success("Package marked in-transit.")
+      const inTransit = await confirmCarryPickup(requestId)
+      toast.success(inTransit ? "Pickup confirmed. Package is in transit." : "Handover confirmed. Waiting for carrier.")
       await fetchUserCarryData()
     } catch (err: any) {
       console.error("[CarryPage] In-transit error:", err)
@@ -603,18 +627,19 @@ export function CarryPage() {
       hasCheckedPaymentResumeRef.current = true
       return
     }
+    if (focusedBookingId && pendingId !== focusedBookingId) return
     const match = myRequests.find((r) => r.id === pendingId)
     if (match && match.status === "delivered" && Number(match.reward_amount ?? 0) > 0 && (match.payment_status === "pending" || match.payment_status === "reported_paid" || !match.payment_status)) {
       hasCheckedPaymentResumeRef.current = true
       queueMicrotask(() => {
-        setActiveTab("manage")
+        navigate(serviceWorkspaceUrl("carry", match.id), { replace: true })
         handleOpenRequesterUPI(match)
       })
     } else if (myRequests.length > 0) {
       clearPendingPaymentIntent(user.id, "carry", pendingId)
       hasCheckedPaymentResumeRef.current = true
     }
-  }, [isLoading, isVerified, myRequests, showUPI, user?.id])
+  }, [isLoading, isVerified, myRequests, showUPI, user?.id, navigate, focusedBookingId])
 
   // Submit Review
   const handleSubmitReview = async (e: React.FormEvent) => {
@@ -669,7 +694,7 @@ export function CarryPage() {
       className="max-w-6xl mx-auto space-y-6 pt-2 pb-28 sm:pb-32 px-4 sm:px-6"
     >
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
+      {focusedBookingId ? <ServiceWorkspaceHeader service="carry" record={focusedRequest ? lifecycle(focusedRequest) : focusedOffer ? offerLifecycle(focusedOffer) : undefined} title={focusedRequest?.item_title || focusedOffer?.request?.item_title} role={focusedRequest ? "Requester" : focusedOffer ? "Carrier" : undefined} onBack={() => {const tab = focusedRequest ? "requester" : "carrier"; setActiveTab(tab); navigate("/carry?view=" + tab)}} onHistory={() => navigate("/activity")} /> : <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
         <div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border border-primary/20 bg-primary/10 text-primary text-[11px] font-semibold">
             <Package className="size-3.5" />
@@ -694,38 +719,21 @@ export function CarryPage() {
             </Button>
           )}
         </div>
-      </div>
+      </div>}
 
       {/* Tab Controls */}
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-xl">
-          <button
-            type="button"
-            onClick={() => setActiveTab("browse")}
-            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-              activeTab === "browse"
-                ? "bg-card text-foreground shadow-xs font-bold"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Available Requests ({filteredRequests.length})
-          </button>
-          {user && (
-            <button
-              type="button"
-              onClick={() => setActiveTab("manage")}
-              className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "manage"
-                  ? "bg-card text-foreground shadow-xs font-bold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              My Requests & Offers ({myRequests.length + mySentOffers.length})
-            </button>
-          )}
-        </div>
+      {!focusedBookingId && <div className="flex items-center justify-between gap-4">
+          <div className="grid grid-cols-3 gap-1 bg-muted/60 p-1 rounded-xl w-full sm:w-auto">
+            {([["browse", "Browse"], ...(user ? [["requester", "My Requests"], ["carrier", "My Deliveries"]] : [])] as const).map(([tab, label]) => (
+              <button key={tab} type="button" aria-pressed={activeTab === tab}
+                onClick={() => setActiveTab(tab as "browse" | "requester" | "carrier")}
+                className={`px-2 sm:px-4 min-h-11 rounded-lg text-xs font-semibold transition-colors ${activeTab === tab ? "bg-card shadow-xs text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
 
-        {activeTab === "browse" && (
+        {displayedTab === "browse" && (
           <div className="relative w-full sm:w-64">
             <Input
               type="search"
@@ -737,10 +745,10 @@ export function CarryPage() {
             <Search className="size-3.5 text-muted-foreground absolute left-2.5 top-2.5 pointer-events-none" />
           </div>
         )}
-      </div>
+      </div>}
 
       {/* BROWSE TAB */}
-      {activeTab === "browse" && (
+      {displayedTab === "browse" && (
         <div className="space-y-4">
           {/* Size Filter Pills */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
@@ -775,7 +783,7 @@ export function CarryPage() {
               <span className="text-xs text-muted-foreground font-mono">Loading delivery requests...</span>
             </div>
           ) : fetchError ? (
-            <EmptyState
+            <EmptyState mascotPose="carry"
               variant="error"
               title="Failed to load delivery requests"
               description={fetchError}
@@ -783,7 +791,7 @@ export function CarryPage() {
               onAction={() => void fetchCarryRequests()}
             />
           ) : requests.length === 0 ? (
-            <EmptyState
+            <EmptyState mascotPose="carry"
               variant="no-data"
               title="No open delivery requests"
               description="No classmates have posted package delivery requests yet. Need a book, charger, or package moved across campus? Post your request!"
@@ -792,7 +800,7 @@ export function CarryPage() {
               className={user ? "lg:pb-32" : ""}
             />
           ) : filteredRequests.length === 0 ? (
-            <EmptyState
+            <EmptyState mascotPose="carry"
               variant="filtered-empty"
               title="No package requests match your filters"
               description={`No delivery requests match "${searchQuery || selectedSize}". Try clearing your search query or selecting "All Sizes".`}
@@ -926,17 +934,17 @@ export function CarryPage() {
       )}
 
       {/* MANAGE TAB */}
-      {activeTab === "manage" && (
+      {displayedTab !== "browse" && (
         <div className="space-y-8">
           {/* Requester: My Requests & Incoming Offers */}
-          <div className="space-y-4">
+          {(focusedBookingId ? !!focusedRequest : activeTab === "requester") && <div className="space-y-4">
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
               <Package className="size-4 text-primary" />
               <span>Deliveries You Requested</span>
             </h2>
 
-            {myRequests.length === 0 ? (
-              <EmptyState
+            {visibleRequests.length === 0 ? (
+              <EmptyState mascotPose="carry"
                 variant="no-data"
                 title="No delivery requests posted"
                 description="Need textbooks, lab gear, or dorm items transported across campus? Post a delivery request for nearby peers."
@@ -944,10 +952,12 @@ export function CarryPage() {
                 onAction={() => setIsCreateModalOpen(true)}
               />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {myRequests.map((req) => {
+              <div className={focusedBookingId ? "grid grid-cols-1 gap-4" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
+                {visibleRequests.map((req) => {
+                  if (!focusedBookingId && req.status !== "open") return <ServiceWorkspaceLink key={req.id} title={req.item_title} subtitle={`${req.pickup_location} → ${req.delivery_location} · ₹${req.reward_amount}`} record={lifecycle(req)} onOpen={() => openService(req.id)} />
                   const evalState = evaluateCarryDeliveryState({
                     requestStatus: req.status,
+                    pickupHandedOverAt: req.pickup_handed_over_at,
                     requesterConfirmedAt: req.requester_confirmed_at,
                     carrierConfirmedAt: req.carrier_confirmed_at,
                     paymentStatus: req.payment_status,
@@ -976,6 +986,7 @@ export function CarryPage() {
                       )}
                       {(req.status === "accepted" || req.status === "in_transit" || req.status === "delivered") && (
                         <ContactHandoffCard
+                          viewerId={isVerified ? userId : undefined}
                           service="carry"
                           requestId={req.id}
                         />
@@ -999,8 +1010,13 @@ export function CarryPage() {
                       {req.status === "accepted" && (
                         <div className="flex items-center gap-2 flex-wrap">
                           <Badge variant="outline" className="text-[11px] border-amber-500/30 text-amber-700 dark:text-amber-300 bg-amber-500/10">
-                            Awaiting Carrier Pickup
+                            {req.pickup_handed_over_at ? "Waiting for carrier confirmation" : "Awaiting package handover"}
                           </Badge>
+                          {isVerified && !req.pickup_handed_over_at && (
+                            <Button size="sm" disabled={actionLoadingId === req.id} onClick={() => handleConfirmPickup(req.id)}>
+                              Confirm package handover
+                            </Button>
+                          )}
                           <Button
                             variant="outline"
                             size="sm"
@@ -1098,11 +1114,11 @@ export function CarryPage() {
             )}
 
             {/* Incoming Carrier Offers */}
-            {incomingOffers.length > 0 && (
+            {visibleIncoming.length > 0 && (
               <div className="pt-2 space-y-3">
                 <h3 className="text-sm font-semibold text-foreground">Carrier Offers on Your Requests</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {incomingOffers.map((offer) => (
+                  {visibleIncoming.map((offer) => (
                     <Card key={offer.id} className="border-border/80 p-3 flex flex-col justify-between">
                       <div className="space-y-1 text-xs">
                         <div className="flex items-center justify-between">
@@ -1135,17 +1151,17 @@ export function CarryPage() {
                 </div>
               </div>
             )}
-          </div>
+          </div>}
 
           {/* Carrier: My Sent Offers */}
-          <div className="space-y-4">
+          {(focusedBookingId ? !!focusedOffer : activeTab === "carrier") && <div className="space-y-4">
             <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
               <Truck className="size-4 text-primary" />
               <span>Deliveries You Offered to Carry</span>
             </h2>
 
-            {mySentOffers.length === 0 ? (
-              <EmptyState
+            {visibleOffers.length === 0 ? (
+              <EmptyState mascotPose="carry"
                 variant="no-data"
                 title="No delivery offers submitted"
                 description="Heading across campus? Check open delivery requests and earn rewards by carrying items along your route."
@@ -1153,11 +1169,13 @@ export function CarryPage() {
                 onAction={() => setActiveTab("browse")}
               />
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {mySentOffers.map((offer) => {
+              <div className={focusedBookingId ? "grid grid-cols-1 gap-4" : "grid grid-cols-1 md:grid-cols-2 gap-4"}>
+                {visibleOffers.map((offer) => {
+                  if (!focusedBookingId) return <ServiceWorkspaceLink key={offer.id} title={offer.request?.item_title || "Delivery"} subtitle={`${offer.request?.pickup_location || "Campus"} → ${offer.request?.delivery_location || "Campus"}`} record={offerLifecycle(offer)} onOpen={() => openService(offer.request_id)} />
                   const evalState = evaluateCarryDeliveryState({
                     requestStatus: offer.request?.status,
                     offerStatus: offer.status,
+                    pickupHandedOverAt: offer.request?.pickup_handed_over_at,
                     requesterConfirmedAt: offer.request?.requester_confirmed_at,
                     carrierConfirmedAt: offer.request?.carrier_confirmed_at,
                     paymentStatus: offer.request?.payment_status,
@@ -1192,6 +1210,7 @@ export function CarryPage() {
                       )}
                       {offer.status === "accepted" && (
                         <ContactHandoffCard
+                          viewerId={isVerified ? userId : undefined}
                           service="carry"
                           requestId={offer.request_id}
                         />
@@ -1199,15 +1218,15 @@ export function CarryPage() {
                     </CardContent>
                     {offer.status === "accepted" && (
                       <CardFooter className="p-4 pt-2 border-t border-border/60 flex items-center justify-end gap-2 flex-wrap">
-                        {evalState.canMarkInTransit && (
+                        {isVerified && evalState.canMarkInTransit && (
                           <Button
                             size="sm"
                             disabled={actionLoadingId === offer.request_id}
-                            onClick={() => handleMarkInTransit(offer.request_id)}
+                            onClick={() => handleConfirmPickup(offer.request_id)}
                             className="text-xs h-7 cursor-pointer gap-1.5"
                           >
                             {actionLoadingId === offer.request_id && <Loader2 className="size-3 animate-spin" />}
-                            <span>Mark In-Transit</span>
+                            <span>Confirm pickup & start delivery</span>
                           </Button>
                         )}
                         {evalState.canConfirmDelivery && (
@@ -1275,7 +1294,8 @@ export function CarryPage() {
                 })}
               </div>
             )}
-          </div>
+          </div>}
+          {focusedBookingId && !focusedRequest && !focusedOffer && <EmptyState mascotPose="carry" variant="no-data" title={isLoading ? "Loading booking…" : "Booking unavailable"} description="Only authorized participants can open this workspace." actionLabel="Back to deliveries" onAction={() => {setActiveTab("browse"); navigate("/carry")}} />}
         </div>
       )}
 
@@ -1291,7 +1311,7 @@ export function CarryPage() {
 
           {!isVerified ? (
             <div className="p-6">
-              <EmptyState
+              <EmptyState mascotPose="carry"
                 variant="unverified"
                 title="Student Verification Required"
                 description="To prevent package loss and ensure campus trust, only verified students can request or carry peer packages. Upload your student ID to verify."
@@ -1648,20 +1668,13 @@ export function CarryPage() {
           </DialogHeader>
 
           <div className="p-4 space-y-3">
-            <CampusMap
-              height="280px"
-              selectedLocation={{
-                name: routePreviewCarry?.pickup_location || "Pickup",
-                lat: 13.0308,
-                lng: 77.5645,
-              }}
-              destinationLocation={{
-                name: routePreviewCarry?.delivery_location || "Delivery",
-                lat: 13.0322,
-                lng: 77.5630,
-              }}
-              showRoute={true}
-            />
+            {routePickup && routeDestination ? (
+              <CampusMap height="280px" selectedLocation={routePickup} destinationLocation={routeDestination} showRoute />
+            ) : (
+              <p role="status" className="rounded-lg border border-border p-3 text-sm text-muted-foreground">
+                Route map unavailable: one or both locations are saved as text rather than a map pin or known landmark.
+              </p>
+            )}
 
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="p-2.5 rounded-lg bg-primary/5 border border-primary/20">

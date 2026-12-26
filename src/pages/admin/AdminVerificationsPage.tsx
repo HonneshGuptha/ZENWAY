@@ -37,6 +37,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { pageTransitionVariants } from "@/lib/motion"
+import { useRealtimeInvalidation } from "@/hooks/useRealtimeInvalidation"
 
 type MainTab = "students" | "vehicles" | "renters" | "expiries" | "audit"
 
@@ -173,11 +174,12 @@ function daysRemaining(d: string | null | undefined): number {
 
 export function AdminVerificationsPage() {
   const [mainTab, setMainTab] = React.useState<MainTab>("students")
-  const [isLoading, setIsLoading] = React.useState(true)
+  const [refreshVersion, setRefreshVersion] = React.useState(0)
+  const [queueResult, setQueueResult] = React.useState<{ key: string; error: boolean } | null>(null)
 
   // Student ID Tab state
   const [verifications, setVerifications] = React.useState<StudentVerificationRecord[]>([])
-  const [studentStatusFilter, setStudentStatusFilter] = React.useState<"all" | "pending" | "approved" | "rejected">("pending")
+  const [studentStatusFilter, setStudentStatusFilter] = React.useState<"pending" | "approved" | "rejected">("pending")
   const [studentSearchQuery, setStudentSearchQuery] = React.useState("")
   const [previewUrl, setPreviewUrl] = React.useState<string | null>(null)
   const [previewDocTitle, setPreviewDocTitle] = React.useState<string>("")
@@ -189,7 +191,7 @@ export function AdminVerificationsPage() {
 
   // Vehicle Tab state
   const [vehicles, setVehicles] = React.useState<VehicleRecord[]>([])
-  const [vehicleStatusFilter, setVehicleStatusFilter] = React.useState<string>("all")
+  const [vehicleStatusFilter, setVehicleStatusFilter] = React.useState<string>("pending")
   const [selectedVehicle, setSelectedVehicle] = React.useState<VehicleRecord | null>(null)
   const [vRcStatus, setVRcStatus] = React.useState<"pending" | "approved" | "rejected" | "not_required">("pending")
   const [vInsuranceStatus, setVInsuranceStatus] = React.useState<"pending" | "approved" | "rejected" | "not_required">("pending")
@@ -203,6 +205,7 @@ export function AdminVerificationsPage() {
 
   // Renter DL Tab state
   const [renterDls, setRenterDls] = React.useState<RenterDLRecord[]>([])
+  const [renterStatusFilter, setRenterStatusFilter] = React.useState<string>("pending")
   const [selectedDL, setSelectedDL] = React.useState<RenterDLRecord | null>(null)
   const [dlRejectReason, setDlRejectReason] = React.useState("")
   const [dlNotes, setDlNotes] = React.useState("")
@@ -214,86 +217,36 @@ export function AdminVerificationsPage() {
   // Signed URL cache with TTL tracking
   const [signedUrls, setSignedUrls] = React.useState<Record<string, { url: string; expiresAt: number }>>({})
 
-  // Fetch Student Verifications (Preserved from original implementation)
-  const fetchStudentVerifications = React.useCallback(async () => {
-    try {
-      const { data, error } = await (supabase.rpc as any)("get_admin_verifications", {
-        p_status: studentStatusFilter === "all" ? null : studentStatusFilter,
-      })
-      if (!error && data) {
-        setVerifications((data || []) as StudentVerificationRecord[])
-        return
-      }
-
-      let query = supabase
-        .from("student_verifications")
-        .select(`
-          id,
-          user_id,
-          student_id_number,
-          id_document_path,
-          document_type,
-          status,
-          rejection_reason,
-          created_at,
-          reviewed_at,
-          reviewed_by,
-          profiles:user_id (
-            full_name,
-            university_name
-          )
-        `)
-        .order("created_at", { ascending: false })
-
-      if (studentStatusFilter !== "all") {
-        query = query.eq("status", studentStatusFilter)
-      }
-
-      const { data: tableData, error: tableErr } = await query
-      if (tableErr) throw tableErr
-
-      const mapped = (tableData || []).map((row: any) => ({
-        id: row.id,
-        user_id: row.user_id,
-        student_id_number: row.student_id_number,
-        id_document_path: row.id_document_path,
-        document_type: row.document_type,
-        status: row.status,
-        rejection_reason: row.rejection_reason,
-        created_at: row.created_at,
-        reviewed_at: row.reviewed_at,
-        reviewed_by: row.reviewed_by,
-        full_name: row.profiles?.full_name || "Enrolled Student",
-        email: "Student Member",
-        university_name: row.profiles?.university_name || null,
-      }))
-      setVerifications(mapped)
-    } catch (err: any) {
-      console.error("[AdminVerifications] Error loading student verifications:", err)
-      toast.error(err.message || "Failed to load verifications.")
-    } finally {
-      setIsLoading(false)
+  // Treat a failed or superseded read as unavailable, never as an empty queue.
+  // The active view key gates rendering even before its fetch effect begins.
+  const queueKey = `${mainTab}:${studentStatusFilter}:${refreshVersion}`
+  const isLoading = queueResult?.key !== queueKey
+  const loadError = !isLoading && queueResult?.error === true
+  const refreshQueue = React.useCallback(() => setRefreshVersion(version => version + 1), [])
+  // Private invalidation contains no records; existing elevated reads remain authoritative.
+  // RouteGuard unmounts this page when elevation is lost.
+  useRealtimeInvalidation({
+    enabled: true,
+    topic: "admin-verification-queue",
+    onRefresh: refreshQueue,
+    cleanupScope: "admin-verification-queue",
+    logLabel: "AdminVerifications",
+  })
+  const changeTab = (tab: MainTab) => {
+    if (tab !== mainTab) {
+      setMainTab(tab)
+      refreshQueue()
     }
-  }, [studentStatusFilter])
+  }
 
-  // Fetch Vehicles
-  const fetchVehicles = React.useCallback(async () => {
-    try {
+  React.useEffect(() => {
+    let cancelled = false
+    const readVehicles = async () => {
       const { data, error } = await (supabase.rpc as any)("get_admin_vehicle_verifications")
-
       if (error) throw error
-      setVehicles((data as unknown as VehicleRecord[]) || [])
-    } catch (err: any) {
-      console.error("[AdminVerifications] Error loading vehicles:", err)
-      toast.error(err.message || "Failed to load vehicles.")
-    } finally {
-      setIsLoading(false)
+      return (data || []) as VehicleRecord[]
     }
-  }, [])
-
-  // Fetch Renter DLs
-  const fetchRenterDLs = React.useCallback(async () => {
-    try {
+    const readRenterDls = async () => {
       const { data, error } = await supabase
         .from("renter_driving_licences")
         .select(`
@@ -304,57 +257,56 @@ export function AdminVerificationsPage() {
         `)
         .neq("status", "draft")
         .order("created_at", { ascending: false })
-
       if (error) throw error
-      setRenterDls((data as unknown as RenterDLRecord[]) || [])
-    } catch (err: any) {
-      console.error("[AdminVerifications] Error loading DLs:", err)
-      toast.error(err.message || "Failed to load driving licences.")
-    } finally {
-      setIsLoading(false)
+      // A direct RLS query can legally return only own rows after elevation expires.
+      // Confirm the server-side elevation before displaying it as an admin queue.
+      const { data: elevated, error: sessionError } = await supabase.rpc("check_admin_session", {})
+      if (sessionError || elevated !== true) throw sessionError || new Error("Administrator session unavailable")
+      return (data || []) as unknown as RenterDLRecord[]
     }
-  }, [])
-
-  // Fetch Audit Logs
-  const fetchAuditLogs = React.useCallback(async () => {
-    try {
-      const { data, error } = await (supabase.rpc as any)("get_admin_verification_audit_logs", {
-        p_limit: 100,
-        p_offset: 0,
-      })
-
-      if (error) throw error
-      setAuditLogs((data as unknown as AuditLogRecord[]) || [])
-    } catch (err: any) {
-      console.error("[AdminVerifications] Error loading audit logs:", err)
-      toast.error(err.message || "Failed to load audit ledger.")
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
-
-  // Master fetch per tab
-  React.useEffect(() => {
-    let ignore = false
     const run = async () => {
-      if (ignore) return
-      if (mainTab === "students") {
-        await fetchStudentVerifications()
-      } else if (mainTab === "vehicles") {
-        await fetchVehicles()
-      } else if (mainTab === "renters") {
-        await fetchRenterDLs()
-      } else if (mainTab === "expiries") {
-        await Promise.all([fetchVehicles(), fetchRenterDLs()])
-      } else if (mainTab === "audit") {
-        await fetchAuditLogs()
+      try {
+        if (mainTab === "students") {
+          // Do not fall back to student-visible table rows after an admin RPC denial.
+          const { data, error } = await supabase.rpc("get_admin_verifications", {
+            p_status: studentStatusFilter,
+          })
+          if (error) throw error
+          if (!cancelled) setVerifications(data || [])
+        } else if (mainTab === "vehicles") {
+          const data = await readVehicles()
+          if (!cancelled) setVehicles(data)
+        } else if (mainTab === "renters") {
+          const data = await readRenterDls()
+          if (!cancelled) setRenterDls(data)
+        } else if (mainTab === "expiries") {
+          const [vehicleData, dlData] = await Promise.all([readVehicles(), readRenterDls()])
+          if (!cancelled) {
+            setVehicles(vehicleData)
+            setRenterDls(dlData)
+          }
+        } else {
+          const { data, error } = await supabase.rpc("get_admin_verification_audit_logs", {
+            p_limit: 100,
+            p_offset: 0,
+          })
+          if (error) throw error
+          if (!cancelled) setAuditLogs((data || []) as unknown as AuditLogRecord[])
+        }
+        if (!cancelled) setQueueResult({ key: queueKey, error: false })
+      } catch {
+        if (cancelled) return
+        // Hide stale record counts and review cards on a failed refresh.
+        if (mainTab === "students") setVerifications([])
+        if (mainTab === "vehicles" || mainTab === "expiries") setVehicles([])
+        if (mainTab === "renters" || mainTab === "expiries") setRenterDls([])
+        if (mainTab === "audit") setAuditLogs([])
+        setQueueResult({ key: queueKey, error: true })
       }
     }
     void run()
-    return () => {
-      ignore = true
-    }
-  }, [mainTab, fetchStudentVerifications, fetchVehicles, fetchRenterDLs, fetchAuditLogs])
+    return () => { cancelled = true }
+  }, [mainTab, studentStatusFilter, queueKey])
 
   // Short-lived signed URL generator (10-minute admin preview with 30s buffer)
   const getSignedUrl = React.useCallback(async (bucket: string, path: string): Promise<string | null> => {
@@ -425,7 +377,7 @@ export function AdminVerificationsPage() {
       }
 
       toast.success(`Student verification approved for ${record.full_name}`)
-      await fetchStudentVerifications()
+      refreshQueue()
     } catch (err: any) {
       console.error("[AdminVerifications] Approve error:", err)
       toast.error(err.message || "Failed to approve student verification.")
@@ -457,7 +409,7 @@ export function AdminVerificationsPage() {
       toast.success(`Verification rejected for ${rejectDialogRecord.full_name}`)
       setRejectDialogRecord(null)
       setStudentRejectReason("")
-      await fetchStudentVerifications()
+      refreshQueue()
     } catch (err: any) {
       console.error("[AdminVerifications] Reject error:", err)
       toast.error(err.message || "Failed to reject verification.")
@@ -526,12 +478,13 @@ export function AdminVerificationsPage() {
       setSelectedVehicle(null)
       setVehicleRejectReason("")
       setVehicleNotes("")
-      await fetchVehicles()
+      refreshQueue()
     } catch (err: any) {
       console.error("Vehicle review error:", err)
       if (err.message?.includes("Stale Review Conflict")) {
-        toast.error("Stale Review: This vehicle's documents were updated in another session. Refreshed.")
-        await fetchVehicles()
+        toast.error("Stale Review: This vehicle's documents were updated in another session. Refreshing.")
+        setSelectedVehicle(null)
+        refreshQueue()
       } else {
         toast.error(err.message || "Failed to record vehicle review")
       }
@@ -563,12 +516,13 @@ export function AdminVerificationsPage() {
       setSelectedDL(null)
       setDlRejectReason("")
       setDlNotes("")
-      await fetchRenterDLs()
+      refreshQueue()
     } catch (err: any) {
       console.error("DL review error:", err)
       if (err.message?.includes("Stale Review Conflict")) {
-        toast.error("Stale Review: This driving licence submission was updated or superseded. Refreshed.")
-        await fetchRenterDLs()
+        toast.error("Stale Review: This driving licence submission was updated or superseded. Refreshing.")
+        setSelectedDL(null)
+        refreshQueue()
       } else {
         toast.error(err.message || "Failed to record DL review")
       }
@@ -577,6 +531,8 @@ export function AdminVerificationsPage() {
     }
   }
 
+  const filteredVehicles = vehicles.filter(v => v.document_verification_status === vehicleStatusFilter)
+  const filteredRenterDls = renterDls.filter(dl => dl.status === renterStatusFilter)
   const filteredStudentVerifications = verifications.filter((item) => {
     const q = studentSearchQuery.toLowerCase().trim()
     if (!q) return true
@@ -615,13 +571,7 @@ export function AdminVerificationsPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => {
-              if (mainTab === "students") fetchStudentVerifications()
-              else if (mainTab === "vehicles") fetchVehicles()
-              else if (mainTab === "renters") fetchRenterDLs()
-              else if (mainTab === "expiries") { fetchVehicles(); fetchRenterDLs() }
-              else if (mainTab === "audit") fetchAuditLogs()
-            }}
+            onClick={refreshQueue}
             disabled={isLoading}
             className="gap-2 cursor-pointer font-mono text-xs border-[rgba(255,255,255,0.12)] bg-[#121215] hover:bg-[#1C1C22] text-zinc-200"
           >
@@ -634,7 +584,8 @@ export function AdminVerificationsPage() {
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-[rgba(255,255,255,0.08)]">
           <button
             type="button"
-            onClick={() => setMainTab("students")}
+            onClick={() => changeTab("students")}
+            aria-pressed={mainTab === "students"}
             className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
               mainTab === "students"
                 ? "bg-[#27272A] text-[#FAFAFA] border border-[rgba(255,255,255,0.15)] shadow-sm"
@@ -652,7 +603,8 @@ export function AdminVerificationsPage() {
 
           <button
             type="button"
-            onClick={() => setMainTab("vehicles")}
+            onClick={() => changeTab("vehicles")}
+            aria-pressed={mainTab === "vehicles"}
             className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
               mainTab === "vehicles"
                 ? "bg-[#27272A] text-[#FAFAFA] border border-[rgba(255,255,255,0.15)] shadow-sm"
@@ -670,7 +622,8 @@ export function AdminVerificationsPage() {
 
           <button
             type="button"
-            onClick={() => setMainTab("renters")}
+            onClick={() => changeTab("renters")}
+            aria-pressed={mainTab === "renters"}
             className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
               mainTab === "renters"
                 ? "bg-[#27272A] text-[#FAFAFA] border border-[rgba(255,255,255,0.15)] shadow-sm"
@@ -688,7 +641,8 @@ export function AdminVerificationsPage() {
 
           <button
             type="button"
-            onClick={() => setMainTab("expiries")}
+            onClick={() => changeTab("expiries")}
+            aria-pressed={mainTab === "expiries"}
             className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
               mainTab === "expiries"
                 ? "bg-[#27272A] text-[#FAFAFA] border border-[rgba(255,255,255,0.15)] shadow-sm"
@@ -701,7 +655,8 @@ export function AdminVerificationsPage() {
 
           <button
             type="button"
-            onClick={() => setMainTab("audit")}
+            onClick={() => changeTab("audit")}
+            aria-pressed={mainTab === "audit"}
             className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
               mainTab === "audit"
                 ? "bg-[#27272A] text-[#FAFAFA] border border-[rgba(255,255,255,0.15)] shadow-sm"
@@ -713,16 +668,31 @@ export function AdminVerificationsPage() {
           </button>
         </div>
 
+        {loadError && (
+          <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-5 space-y-3">
+            <h2 className="font-semibold text-sm text-[#FAFAFA]">Verification queue unavailable</h2>
+            <p className="text-xs text-zinc-300">The latest records could not be loaded. No result is assumed. Retry, or reconnect your administrator session if access has expired.</p>
+            <Button type="button" variant="outline" size="sm" onClick={refreshQueue}>Retry</Button>
+          </div>
+        )}
+        {isLoading && mainTab === "expiries" && <p role="status" className="text-xs text-zinc-300 py-8 text-center">Loading vehicle and licence expiries...</p>}
+
         {/* TAB 1: STUDENT ID QUEUE (Preserved from original implementation) */}
-        {mainTab === "students" && (
+        {!loadError && mainTab === "students" && (
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
               <div className="flex items-center gap-1 bg-[#18181B] border border-[rgba(255,255,255,0.08)] p-1 rounded-xl">
-                {(["pending", "approved", "rejected", "all"] as const).map((tab) => (
+                {(["pending", "approved", "rejected"] as const).map((tab) => (
                   <button
                     key={tab}
                     type="button"
-                    onClick={() => setStudentStatusFilter(tab)}
+                    onClick={() => {
+                      if (tab !== studentStatusFilter) {
+                        setStudentStatusFilter(tab)
+                        refreshQueue()
+                      }
+                    }}
+                    aria-pressed={studentStatusFilter === tab}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition-all cursor-pointer ${
                       studentStatusFilter === tab
                         ? "bg-[#27272A] text-[#FAFAFA] shadow-xs font-bold border border-[rgba(255,255,255,0.1)]"
@@ -863,7 +833,7 @@ export function AdminVerificationsPage() {
         )}
 
         {/* TAB 2: VEHICLE PAPERS */}
-        {mainTab === "vehicles" && (
+        {!loadError && mainTab === "vehicles" && (
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
               <div className="flex items-center gap-2">
@@ -873,12 +843,12 @@ export function AdminVerificationsPage() {
                   onChange={(e) => setVehicleStatusFilter(e.target.value)}
                   className="text-xs bg-[#18181B] border border-[rgba(255,255,255,0.12)] rounded-lg px-2.5 py-1.5 text-zinc-200"
                 >
-                  <option value="all">All Statuses</option>
                   <option value="pending">Pending Only</option>
                   <option value="legacy_grandfathered">Legacy Grandfathered</option>
                   <option value="approved">Approved</option>
                   <option value="rejected">Rejected</option>
                   <option value="not_required">Bicycles (Not Required)</option>
+                  <option value="expired">Expired</option>
                 </select>
               </div>
             </div>
@@ -888,7 +858,7 @@ export function AdminVerificationsPage() {
                 <Loader2 className="size-7 text-[#EA2E00] animate-spin" />
                 <span className="text-xs text-zinc-400 font-mono">Loading vehicle compliance records...</span>
               </div>
-            ) : vehicles.length === 0 ? (
+            ) : filteredVehicles.length === 0 ? (
               <div className="min-h-[25vh] flex flex-col items-center justify-center border border-dashed border-[rgba(255,255,255,0.12)] rounded-xl p-8 text-center bg-[#121215]/50">
                 <Car className="size-10 text-zinc-600 mb-2 stroke-[1.5]" />
                 <h3 className="text-sm font-semibold text-[#FAFAFA]">No Vehicle Records</h3>
@@ -896,9 +866,7 @@ export function AdminVerificationsPage() {
               </div>
             ) : (
               <div className="divide-y divide-[rgba(255,255,255,0.06)] rounded-xl border border-[rgba(255,255,255,0.08)] bg-[#121215] overflow-hidden">
-                {vehicles
-                  .filter((v) => vehicleStatusFilter === "all" || v.document_verification_status === vehicleStatusFilter)
-                  .map((v) => (
+                {filteredVehicles.map((v) => (
                     <div key={v.id} className="p-4 hover:bg-[#18181B]/40 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-4">
                       <div className="space-y-1.5">
                         <div className="flex items-center gap-2">
@@ -969,13 +937,21 @@ export function AdminVerificationsPage() {
         )}
 
         {/* TAB 3: RENTER DRIVING LICENCES */}
-        {mainTab === "renters" && (
+        {!loadError && mainTab === "renters" && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-semibold text-[#FAFAFA]">Renter Driving Licences</h3>
                 <p className="text-xs text-zinc-400">Required eligibility credential for renting motorized vehicles</p>
               </div>
+              <select aria-label="Driving licence status" value={renterStatusFilter} onChange={e => setRenterStatusFilter(e.target.value)}
+                className="text-xs bg-[#18181B] border border-white/10 rounded-lg px-2.5 py-2 text-zinc-200">
+                <option value="pending">Pending</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+                <option value="expired">Expired</option>
+                <option value="superseded">Superseded</option>
+              </select>
             </div>
 
             {isLoading ? (
@@ -983,15 +959,15 @@ export function AdminVerificationsPage() {
                 <Loader2 className="size-7 text-[#EA2E00] animate-spin" />
                 <span className="text-xs text-zinc-400 font-mono">Loading driving licence records...</span>
               </div>
-            ) : renterDls.length === 0 ? (
+            ) : filteredRenterDls.length === 0 ? (
               <div className="min-h-[25vh] flex flex-col items-center justify-center border border-dashed border-[rgba(255,255,255,0.12)] rounded-xl p-8 text-center bg-[#121215]/50">
                 <Award className="size-10 text-zinc-600 mb-2 stroke-[1.5]" />
                 <h3 className="text-sm font-semibold text-[#FAFAFA]">No Driving Licences Submitted</h3>
-                <p className="text-xs text-zinc-400 mt-1 max-w-sm">No renter DL records registered in database.</p>
+                <p className="text-xs text-zinc-400 mt-1 max-w-sm">No driving licences matched the selected status.</p>
               </div>
             ) : (
               <div className="divide-y divide-[rgba(255,255,255,0.06)] rounded-xl border border-[rgba(255,255,255,0.08)] bg-[#121215] overflow-hidden">
-                {renterDls.map((dl) => (
+                {filteredRenterDls.map((dl) => (
                   <div key={dl.id} className="p-4 hover:bg-[#18181B]/40 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="space-y-1.5">
                       <div className="flex items-center gap-2">
@@ -1056,7 +1032,7 @@ export function AdminVerificationsPage() {
         )}
 
         {/* TAB 4: EXPIRY MONITORING */}
-        {mainTab === "expiries" && (
+        {!isLoading && !loadError && mainTab === "expiries" && (
           <div className="space-y-6">
             <div>
               <h3 className="text-sm font-semibold text-[#FAFAFA]">Compliance Expiry Tracking</h3>
@@ -1212,12 +1188,12 @@ export function AdminVerificationsPage() {
         )}
 
         {/* TAB 5: IMMUTABLE AUDIT LEDGER */}
-        {mainTab === "audit" && (
+        {!loadError && mainTab === "audit" && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-semibold text-[#FAFAFA]">Immutable Verification Ledger</h3>
-                <p className="text-xs text-zinc-400">Cryptographically secured audit trail of all compliance reviews</p>
+                <p className="text-xs text-zinc-400">Access-controlled audit trail of verification reviews</p>
               </div>
               <div className="flex items-center gap-1.5 text-xs text-emerald-400 font-mono">
                 <Lock className="size-3.5" />

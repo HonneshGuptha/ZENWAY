@@ -17,7 +17,7 @@ export function NotFoundPage() {
       className="min-h-[60vh] flex flex-col items-center justify-center text-center px-4 py-12 max-w-lg mx-auto"
     >
       <div className="relative mb-6">
-        <ZenwayMascot pose="standing" size="lg" />
+        <ZenwayMascot pose="notfound" size="lg" />
       </div>
 
       <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-primary/20 bg-primary/10 text-primary text-xs font-semibold tracking-wide uppercase font-mono mb-3">

@@ -13,6 +13,7 @@ import { MascotNotificationToast } from "@/components/notifications/MascotNotifi
 import { useAuth } from "@/context/AuthContext"
 import { useRouter } from "@/context/RouterContext"
 import { pageTransitionVariants } from "@/lib/motion"
+import { loadRentPage, loadRidePage, loadCarryPage, loadActivityPage, loadStudentProfilePage } from "@/lib/studentRouteModules"
 
 // Lazy-loaded auth, onboarding and profile pages
 const LoginPage = React.lazy(() => import("@/pages/auth/LoginPage").then(m => ({ default: m.LoginPage })))
@@ -21,13 +22,13 @@ const ForgotPasswordPage = React.lazy(() => import("@/pages/auth/ForgotPasswordP
 const AuthCallbackPage = React.lazy(() => import("@/pages/auth/AuthCallbackPage").then(m => ({ default: m.AuthCallbackPage })))
 const VerifyStudentPage = React.lazy(() => import("@/pages/onboarding/VerifyStudentPage").then(m => ({ default: m.VerifyStudentPage })))
 const VerificationStatusPage = React.lazy(() => import("@/pages/onboarding/VerificationStatusPage").then(m => ({ default: m.VerificationStatusPage })))
-const StudentProfilePage = React.lazy(() => import("@/pages/profile/StudentProfilePage").then(m => ({ default: m.StudentProfilePage })))
+const StudentProfilePage = React.lazy(loadStudentProfilePage)
 
-// Eagerly imported core exchange tab pages to eliminate route-switch lag when jumping to middle/third navbar tabs
-import { RentPage } from "@/pages/exchange/RentPage"
-import { RidePage } from "@/pages/exchange/RidePage"
-import { CarryPage } from "@/pages/exchange/CarryPage"
-import { ActivityPage } from "@/pages/activity/ActivityPage"
+// Exchange routes are loaded on demand; the verified student dock prefetches on navigation intent.
+const RentPage = React.lazy(loadRentPage)
+const RidePage = React.lazy(loadRidePage)
+const CarryPage = React.lazy(loadCarryPage)
+const ActivityPage = React.lazy(loadActivityPage)
 const ReceiptPage = React.lazy(() => import("@/pages/activity/ReceiptPage").then(m => ({ default: m.ReceiptPage })))
 
 // Support and Legal pages
@@ -95,22 +96,24 @@ function App() {
     return () => window.removeEventListener("zenway:replay-intro", handleReplay)
   }, [])
 
+  const isAdminPath = currentPath.startsWith("/admin")
+
   // 1. Persistent first-visit intro animation plays FIRST on site entry (never show MascotLoader before EntryIntro)
-  if (showIntro) {
+  if (showIntro && !isAdminPath) {
     return <EntryIntro onComplete={() => setShowIntro(false)} />
   }
 
   // 2. Auth hydration loader (renders genuinely while session is being verified, without artificial delays)
   if (isLoading) {
     return (
-      <MascotLoader
-        message="Restoring Campus Session..."
-        fullscreen={true}
-      />
+      isAdminPath ? (
+        <div className="admin-route-shell dark min-h-screen bg-[#09090B]">
+          <MascotLoader message="Restoring Admin Session..." fullscreen={true} />
+        </div>
+      ) : <MascotLoader message="Restoring Campus Session..." fullscreen={true} />
     )
   }
 
-  const isAdminPath = currentPath.startsWith("/admin")
   const isKnownAdminPath =
     currentPath === "/admin/login" ||
     currentPath === "/admin/dashboard" ||
@@ -150,7 +153,7 @@ function App() {
   // Render dedicated Admin portal routes outside the student AppShell
   if (isAdminPath) {
     return (
-      <>
+      <div className="admin-route-shell dark min-h-screen bg-[#09090B] text-[#FAFAFA]">
         <RouteGuard>
           <React.Suspense fallback={<PageLoadingFallback />}>
             <AnimatePresence mode="wait">
@@ -217,7 +220,7 @@ function App() {
           </React.Suspense>
         </RouteGuard>
         <MascotNotificationToast />
-      </>
+      </div>
     )
   }
 
@@ -226,7 +229,7 @@ function App() {
     return (
       <>
         <RouteGuard>
-          <div className="min-h-screen bg-background text-foreground flex flex-col font-sans transition-colors duration-200">
+          <div className="signature-auth-shell min-h-screen bg-background text-foreground flex flex-col font-sans transition-colors duration-200">
             <header className="w-full border-b border-border/60 bg-background/85 backdrop-blur-md sticky top-0 z-40">
               <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
                 <button
@@ -392,7 +395,7 @@ function App() {
           </div>
         </AppShell>
       </RouteGuard>
-      <MascotNotificationToast />
+
     </>
   )
 }

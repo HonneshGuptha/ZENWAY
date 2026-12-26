@@ -2,6 +2,7 @@ import * as React from "react"
 import type { User, Session } from "@supabase/supabase-js"
 import { supabase } from "@/lib/supabase"
 import { decodeJwtPayload } from "@/utils/jwt"
+import { useAdminElevationMonitor } from "@/hooks/useAdminElevationMonitor"
 import type { Database } from "@/types/database.types"
 import { isValidUniversity, normalizeUniversity } from "@/constants/universities"
 import { isValidIndianPhone, normalizeIndianPhone } from "@/utils/phone"
@@ -82,6 +83,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const currentSubject = React.useRef<string | null>(null)
   const profileGeneration = React.useRef(0)
   const inFlightFetchRef = React.useRef<Map<string, Promise<void>>>(new Map())
+  const loseAdminElevation = React.useCallback(() => setAdminAccessKeyVerified(false), [])
+  useAdminElevationMonitor(adminAccessKeyVerified ? user?.id ?? null : null, loseAdminElevation)
 
   // Fetch student profile and latest verification submission with deduplication
   const fetchProfileAndVerification = React.useCallback(async (userId: string) => {

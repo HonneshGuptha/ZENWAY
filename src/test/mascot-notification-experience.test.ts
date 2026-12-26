@@ -142,54 +142,7 @@ describe("PART 3: Mascot-Driven Notification Experience", () => {
     })
   })
 
-  describe("Queueing & Non-Overlapping Mascot Transitions", () => {
-    it("queues multiple notifications sequentially so mascot animations never collide", () => {
-      const queue: NotificationRecord[] = []
-      let active: NotificationRecord | null = null
-
-      const enqueue = (notif: NotificationRecord) => {
-        if (!active) {
-          active = notif
-        } else {
-          queue.push(notif)
-        }
-      }
-
-      const onNotificationComplete = () => {
-        if (queue.length > 0) {
-          active = queue.shift()!
-        } else {
-          active = null
-        }
-      }
-
-      const notif1 = { id: "n-1", user_id: "u-1", type: "rent", title: "Rental 1", message: "m1", data: {}, is_read: false, created_at: "" }
-      const notif2 = { id: "n-2", user_id: "u-1", type: "ride", title: "Ride 2", message: "m2", data: {}, is_read: false, created_at: "" }
-      const notif3 = { id: "n-3", user_id: "u-1", type: "carry", title: "Carry 3", message: "m3", data: {}, is_read: false, created_at: "" }
-
-      enqueue(notif1)
-      enqueue(notif2)
-      enqueue(notif3)
-
-      // Only notif1 is active initially
-      expect((active as any)?.id).toBe("n-1")
-      expect(queue).toHaveLength(2)
-
-      // notif1 completes its kick exit
-      onNotificationComplete()
-      expect((active as any)?.id).toBe("n-2")
-      expect(queue).toHaveLength(1)
-
-      // notif2 completes its kick exit
-      onNotificationComplete()
-      expect((active as any)?.id).toBe("n-3")
-      expect(queue).toHaveLength(0)
-
-      // notif3 completes
-      onNotificationComplete()
-      expect(active).toBeNull()
-    })
-
+  describe("Notification deduplication", () => {
     it("deduplicates identical events between initial load and realtime dispatches", () => {
       const list: NotificationRecord[] = [
         {

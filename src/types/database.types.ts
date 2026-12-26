@@ -265,6 +265,7 @@ export type Database = {
           needed_by: string
           payment_arrangement: string | null
           payment_status: string | null
+          pickup_handed_over_at: string | null
           pickup_lat: number | null
           pickup_lng: number | null
           pickup_location: string
@@ -584,6 +585,8 @@ export type Database = {
           created_at: string
           deposit_amount: number
           end_time: string
+          handover_required: boolean
+          renter_pickup_at: string | null
           id: string
           owner_confirmed_at: string | null
           owner_id: string
@@ -776,6 +779,8 @@ export type Database = {
           passenger_id: string
           payment_arrangement: string | null
           payment_status: string | null
+          pickup_required: boolean
+          pickup_confirmed_at: string | null
           pickup_note: string | null
           ride_id: string
           seats_requested: number
@@ -1019,6 +1024,8 @@ export type Database = {
       }
       vehicles: {
         Row: {
+          available_from: string | null
+          available_until: string | null
           authorization_document_path: string | null
           authorization_status: string
           brand_model: string | null
@@ -1063,6 +1070,8 @@ export type Database = {
           verified_by: string | null
         }
         Insert: {
+          available_from?: string | null
+          available_until?: string | null
           authorization_document_path?: string | null
           authorization_status?: string
           brand_model?: string | null
@@ -1107,6 +1116,8 @@ export type Database = {
           verified_by?: string | null
         }
         Update: {
+          available_from?: string | null
+          available_until?: string | null
           authorization_document_path?: string | null
           authorization_status?: string
           brand_model?: string | null
@@ -1381,8 +1392,69 @@ export type Database = {
         }
         Returns: Json
       }
+      confirm_rental_handover: { Args: { p_request_id: string }; Returns: boolean }
+      confirm_carry_pickup: { Args: { p_request_id: string }; Returns: boolean }
       accept_carry_offer: { Args: { p_offer_id: string }; Returns: undefined }
       claim_student_walkthrough: { Args: never; Returns: boolean }
+      relist_rental_vehicle: {
+        Args: { p_vehicle_id: string; p_available_from: string; p_available_until: string }
+        Returns: boolean
+      }
+      get_ride_pickup: {
+        Args: { p_booking_id: string; p_include_location?: boolean }
+        Returns: Json
+      }
+      confirm_ride_pickup: {
+        Args: { p_booking_id: string }
+        Returns: boolean
+      }
+      stop_ride_pickup_location: {
+        Args: { p_booking_id: string; p_share_token: string }
+        Returns: boolean
+      }
+      publish_ride_pickup_location: {
+        Args: {
+          p_booking_id: string
+          p_share_token: string
+          p_start: boolean
+          p_latitude: number
+          p_longitude: number
+          p_accuracy: number
+          p_captured_at: string
+        }
+        Returns: boolean
+      }
+      publish_rental_location: {
+        Args: {
+          p_booking_id: string
+          p_share_token: string
+          p_start: boolean
+          p_latitude: number
+          p_longitude: number
+          p_accuracy: number
+          p_captured_at: string
+        }
+        Returns: boolean
+      }
+      stop_rental_location: {
+        Args: { p_booking_id: string; p_share_token: string }
+        Returns: boolean
+      }
+      get_accepted_contact: {
+        Args: { p_service: string; p_request_id: string }
+        Returns: { full_name: string | null; phone: string | null; email: string | null }[]
+      }
+      get_rental_location: {
+        Args: { p_booking_id: string }
+        Returns: {
+          latitude: number
+          longitude: number
+          accuracy: number
+          captured_at: string
+          updated_at: string
+          visible_until: string
+        }[]
+      }
       accept_rental_request: {
         Args: { p_request_id: string }
         Returns: undefined

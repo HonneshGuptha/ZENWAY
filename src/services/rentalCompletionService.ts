@@ -16,6 +16,7 @@ export type RentalLifecycleStage =
   | "pending"
   | "rejected"
   | "cancelled"
+  | "accepted_awaiting_handover"
   | "active_awaiting_both"
   | "active_awaiting_peer"
   | "active_awaiting_self"
@@ -46,6 +47,7 @@ export interface RentalBookingEvaluation {
  */
 export function evaluateRentalBookingState(params: {
   status: string
+  handoverRequired?: boolean
   renterConfirmedAt?: string | null
   ownerConfirmedAt?: string | null
   paymentStatus?: string | null
@@ -54,6 +56,7 @@ export function evaluateRentalBookingState(params: {
 }): RentalBookingEvaluation {
   const {
     status,
+    handoverRequired,
     renterConfirmedAt,
     ownerConfirmedAt,
     paymentStatus = "pending",
@@ -123,6 +126,21 @@ export function evaluateRentalBookingState(params: {
       ...baseNoPayment,
       statusBadgeText: "Pending",
       helperText: "Awaiting owner review and approval.",
+    }
+  }
+
+  if (handoverRequired && status === "accepted") {
+    return {
+      stage: "accepted_awaiting_handover",
+      isFullyCompleted: false,
+      userHasConfirmed: false,
+      peerHasConfirmed: false,
+      canConfirmCompletion: false,
+      isAwaitingPeerConfirmation: false,
+      isPaidRental,
+      ...baseNoPayment,
+      statusBadgeText: "Awaiting handover",
+      helperText: "",
     }
   }
 

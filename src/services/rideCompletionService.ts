@@ -16,6 +16,7 @@ export type RideLifecycleStage =
   | "pending"
   | "rejected"
   | "cancelled"
+  | "accepted_awaiting_pickup"
   | "accepted_awaiting_both"
   | "accepted_awaiting_peer"
   | "accepted_awaiting_self"
@@ -45,6 +46,8 @@ export interface RideBookingEvaluation {
  */
 export function evaluateRideBookingState(params: {
   status: string
+  pickupRequired?: boolean
+  pickupConfirmedAt?: string | null
   passengerConfirmedAt?: string | null
   driverConfirmedAt?: string | null
   paymentStatus?: string | null
@@ -53,6 +56,8 @@ export function evaluateRideBookingState(params: {
 }): RideBookingEvaluation {
   const {
     status,
+    pickupRequired,
+    pickupConfirmedAt,
     passengerConfirmedAt,
     driverConfirmedAt,
     paymentStatus = "pending",
@@ -122,6 +127,20 @@ export function evaluateRideBookingState(params: {
       ...baseNoPayment,
       statusBadgeText: "Pending Review",
       helperText: "Awaiting driver confirmation for seat reservation.",
+    }
+  }
+
+  if (status === "accepted" && pickupRequired && !pickupConfirmedAt) {
+    return {
+      stage: "accepted_awaiting_pickup",
+      isFullyCompleted: false,
+      userHasConfirmed: false,
+      peerHasConfirmed: false,
+      canConfirmCompletion: false,
+      isPaidRide,
+      ...baseNoPayment,
+      statusBadgeText: "Awaiting pickup",
+      helperText: "Confirm pickup with your booking partner before drop-off.",
     }
   }
 
@@ -210,10 +229,10 @@ export function evaluateRideBookingState(params: {
     canConfirmCompletion: true,
     isPaidRide,
     ...baseNoPayment,
-    statusBadgeText: "Seat Confirmed",
+    statusBadgeText: pickupConfirmedAt ? "In progress" : "Seat Confirmed",
     helperText: userRole === "passenger"
-      ? "Seat confirmed. Confirm completion upon drop-off."
-      : "Seat confirmed. Confirm drop-off once trip is done.",
+      ? pickupConfirmedAt ? "Pickup verified. Confirm completion upon drop-off." : "Seat confirmed. Confirm completion upon drop-off."
+      : pickupConfirmedAt ? "Pickup verified. Confirm drop-off once trip is done." : "Seat confirmed. Confirm drop-off once trip is done.",
   }
 }
 

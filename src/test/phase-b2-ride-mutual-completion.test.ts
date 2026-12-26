@@ -934,3 +934,15 @@ describe("ZENWAY Phase B2 — RIDE Mutual Completion & Payment Invariants", () =
     })
   })
 })
+
+describe("Verified per-booking pickup gate", () => {
+  it.each(["driver", "passenger"] as const)("blocks %s drop-off and payment until a mutual pickup timestamp exists", userRole => {
+    const base = { status: "accepted", pickupRequired: true, totalPrice: 50, userRole }
+    const waiting = evaluateRideBookingState(base)
+    expect(waiting.stage).toBe("accepted_awaiting_pickup")
+    expect(waiting.canConfirmCompletion).toBe(false)
+    expect(waiting.canOpenUPI).toBe(false)
+    expect(evaluateRideBookingState({...base,pickupConfirmedAt:"2026-12-25T10:00:00Z"}).canConfirmCompletion).toBe(true)
+    expect(evaluateRideBookingState({...base,pickupRequired:false}).canConfirmCompletion).toBe(true)
+  })
+})

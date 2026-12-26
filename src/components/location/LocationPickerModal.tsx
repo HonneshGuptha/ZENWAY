@@ -1,6 +1,6 @@
 import * as React from "react"
 import { CampusMap } from "./CampusMap"
-import { CAMPUS_LANDMARKS, type CampusLocation } from "@/constants/campus"
+import { CAMPUS_LANDMARKS, RTC_CAMPUS_LOCATION, resolveCampusLocation, type CampusLocation } from "@/constants/campus"
 import {
   Dialog,
   DialogContent,
@@ -11,22 +11,10 @@ import {
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { MapPin, Search, Check, Compass } from "lucide-react"
+import { MapPin, Search, Check, Compass, LocateFixed } from "lucide-react"
 
-function resolveDefaultLocation(name: string): CampusLocation {
-  if (name) {
-    const match = CAMPUS_LANDMARKS.find((l) =>
-      l.name.toLowerCase().includes(name.toLowerCase())
-    )
-    if (match) return match
-    return {
-      name,
-      lat: 13.0304,
-      lng: 77.5649,
-      category: "general",
-    }
-  }
-  return CAMPUS_LANDMARKS[0]
+function resolveDefaultLocation(name: string): CampusLocation | null {
+  return name.trim() ? resolveCampusLocation(name) : RTC_CAMPUS_LOCATION
 }
 
 interface LocationPickerModalProps {
@@ -37,7 +25,11 @@ interface LocationPickerModalProps {
   initialLocationName?: string
 }
 
-export function LocationPickerModal({
+export function LocationPickerModal(props: LocationPickerModalProps) {
+  return props.isOpen ? <OpenLocationPicker key={props.initialLocationName} {...props} /> : null
+}
+
+function OpenLocationPicker({
   isOpen,
   onClose,
   onSelect,
@@ -46,7 +38,7 @@ export function LocationPickerModal({
 }: LocationPickerModalProps) {
   const [search, setSearch] = React.useState("")
   const currentKey = `${isOpen}:${initialLocationName}`
-  const [syncedState, setSyncedState] = React.useState<{ key: string; location: CampusLocation }>(() => ({
+  const [syncedState, setSyncedState] = React.useState<{ key: string; location: CampusLocation | null }>(() => ({
     key: currentKey,
     location: resolveDefaultLocation(initialLocationName),
   }))
@@ -59,12 +51,41 @@ export function LocationPickerModal({
   }
 
   const selected = syncedState.location
-  const setSelected = (loc: CampusLocation) => {
+  const requestId = React.useRef(0)
+  const [locating, setLocating] = React.useState(false)
+  const [locationError, setLocationError] = React.useState("")
+  React.useEffect(() => {
+    return () => { requestId.current++ }
+  }, [currentKey])
+  const setSelected = React.useCallback((loc: CampusLocation) => {
+    requestId.current++
+    setLocating(false)
+    setLocationError("")
     setSyncedState({ key: currentKey, location: loc })
+  }, [currentKey])
+  const useCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationError("Location is unavailable. Choose a landmark or drop a pin.")
+      return
+    }
+    const id = ++requestId.current
+    setLocating(true)
+    setLocationError("")
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      if (requestId.current !== id) return
+      setSelected({
+        name: `Pin: ${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}`,
+        lat: coords.latitude, lng: coords.longitude, category: "general",
+      })
+    }, () => {
+      if (requestId.current !== id) return
+      setLocating(false)
+      setLocationError("Could not access your location. Select a landmark or drop a pin instead.")
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 })
   }
 
   const filteredLandmarks = CAMPUS_LANDMARKS.filter((l) =>
-    l.name.toLowerCase().includes(search.toLowerCase())
+    search.trim().toLowerCase().split(/\s+/).every(word => l.name.toLowerCase().includes(word))
   )
 
   const handleConfirm = () => {
@@ -76,18 +97,18 @@ export function LocationPickerModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-xl p-0 overflow-hidden sm:rounded-2xl">
+      <DialogContent className="max-w-xl max-h-[90dvh] flex flex-col p-0 overflow-hidden sm:rounded-2xl">
         <DialogHeader className="p-4 sm:p-6 pb-2 border-b border-border/80">
           <DialogTitle className="text-lg font-bold flex items-center gap-2">
             <MapPin className="size-5 text-primary" />
             <span>{title}</span>
           </DialogTitle>
           <DialogDescription className="text-xs">
-            Pick from verified campus landmarks or click anywhere on the OpenStreetMap.
+            Choose Peenya RTC, a saved landmark, or a map pin. Your current location is optional.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="p-4 sm:p-6 space-y-4">
+        <div className="p-4 sm:p-6 space-y-4 overflow-y-auto min-h-0">
           {/* Search Landmarks */}
           <div className="relative">
             <Search className="size-4 text-muted-foreground absolute left-3 top-2.5 pointer-events-none" />
@@ -98,6 +119,11 @@ export function LocationPickerModal({
               className="pl-9 h-9 text-xs"
             />
           </div>
+
+          <Button type="button" variant="outline" size="sm" className="w-full gap-2" onClick={useCurrentLocation} disabled={locating}>
+            <LocateFixed className="size-4" /> {locating ? "Finding your location…" : "Use current location"}
+          </Button>
+          {locationError && <p role="status" className="text-xs text-muted-foreground">{locationError}</p>}
 
           {/* Quick Landmark Badges */}
           <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pb-1">
@@ -121,12 +147,14 @@ export function LocationPickerModal({
             })}
           </div>
 
+          {filteredLandmarks.length === 0 && <p className="text-xs text-muted-foreground">No saved landmark found. Move the map and drop a pin.</p>}
+
           {/* Interactive Leaflet Map */}
           <div className="rounded-xl overflow-hidden border border-border">
             <CampusMap
               height="260px"
               selectedLocation={selected}
-              onLocationSelect={(loc) => setSelected(loc)}
+              onLocationSelect={setSelected}
             />
           </div>
 

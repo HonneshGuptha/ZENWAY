@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import {
   confirmCarryDelivery,
+  confirmCarryPickup,
   confirmCarryPaymentReceived,
   evaluateCarryDeliveryState,
   markCarryInTransit,
@@ -31,13 +32,14 @@ describe("ZENWAY Carry Pickup, Mutual Delivery & Separated Payment Workflow", ()
   })
 
   describe("1. Role-Based In-Transit Pickup Gating", () => {
-    it("allows Mark In-Transit only for the assigned carrier when request is accepted", () => {
+    it("requires sender handover before the assigned carrier can start delivery", () => {
       const carrierView = evaluateCarryDeliveryState({
         requestStatus: "accepted",
         offerStatus: "accepted",
         userRole: "carrier",
       })
-      expect(carrierView.canMarkInTransit).toBe(true)
+      expect(carrierView.canMarkInTransit).toBe(false)
+      expect(evaluateCarryDeliveryState({ requestStatus: "accepted", offerStatus: "accepted", userRole: "carrier", pickupHandedOverAt: "2026-12-25T10:00:00Z" }).canMarkInTransit).toBe(true)
       expect(carrierView.canConfirmDelivery).toBe(false)
       expect(carrierView.displayStatus).toBe("accepted")
 
@@ -219,11 +221,12 @@ describe("ZENWAY Carry Pickup, Mutual Delivery & Separated Payment Workflow", ()
 
   describe("4. Supabase Calls", () => {
     it("markCarryInTransit, confirmCarryDelivery, reportCarryPaymentSent, and confirmCarryPaymentReceived invoke expected RPCs", async () => {
-      mockUpdateEq.mockResolvedValueOnce({ error: null })
+      mockRpc.mockResolvedValueOnce({ data: false, error: null })
+      expect(await confirmCarryPickup("carry-req-1")).toBe(false)
+      mockRpc.mockResolvedValueOnce({ data: true, error: null })
       await markCarryInTransit("carry-req-1")
-      expect(mockFrom).toHaveBeenCalledWith("carry_requests")
-      expect(mockUpdate).toHaveBeenCalledWith({ status: "in_transit" })
-      expect(mockUpdateEq).toHaveBeenCalledWith("id", "carry-req-1")
+      expect(mockRpc).toHaveBeenCalledWith("confirm_carry_pickup", { p_request_id: "carry-req-1" })
+      expect(mockFrom).not.toHaveBeenCalled()
 
       mockRpc.mockResolvedValueOnce({
         data: { success: true, fully_completed: false, service: "carry", request_id: "carry-req-1" },
