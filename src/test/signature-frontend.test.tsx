@@ -18,7 +18,10 @@ vi.mock("@/context/AuthContext", () => ({ useAuth: () => ({
   isVerified: !!state.viewer, isPending: false, isUnverified: false,
 }) }))
 vi.mock("@/context/RouterContext", () => ({ useRouter: () => ({ navigate: state.navigate }) }))
-vi.mock("@/hooks/usePwaInstall", () => ({ usePwaInstall: () => ({ isInstalled:false,isInstallAvailable:false,canPromptInstall:false,isIos:false,triggerInstall:vi.fn() }) }))
+vi.mock("@/hooks/usePwaInstall", () => ({
+  usePwaInstall: () => ({ isInstalled:false,isInstallAvailable:false,canPromptInstall:false,isIos:false,installPlatform:"desktop",triggerInstall:vi.fn() }),
+  getInstallFallbackInstruction: () => "Open in Chrome, Edge, or Brave and install ZENWAY.",
+}))
 vi.mock("@/components/onboarding/FirstTimeWalkthrough", () => ({ FirstTimeWalkthrough: () => null }))
 vi.mock("@/components/ui/ZenwayMascot", () => ({ ZenwayMascot: () => null }))
 vi.mock("@/lib/studentRouteModules", () => ({ prefetchStudentRoute: vi.fn() }))
@@ -50,7 +53,7 @@ vi.mock("motion/react", async () => {
   }
 })
 
-describe("Signature frontend uses existing real routes and viewer-scoped counts", () => {
+describe("Original public identity and Signature authenticated application", () => {
   let root: Root
   let container: HTMLDivElement
   beforeEach(() => {
@@ -59,19 +62,26 @@ describe("Signature frontend uses existing real routes and viewer-scoped counts"
     container=document.createElement("div"); document.body.appendChild(container); root=createRoot(container)
   })
   afterEach(() => { act(()=>root.unmount()); container.remove() })
-  it("public hero buttons navigate to distinct real service flows and registration", async () => {
+  it("preserves the production public hero and real service navigation", async () => {
     const onNavigate = vi.fn()
     await act(async () => root.render(<HomeLanding onNavigate={onNavigate} />))
-    const hero = container.querySelector(".signature-hero")!
-    expect(hero.textContent).toContain("Campus movement")
-    const buttons = Array.from(hero.querySelectorAll("button"))
-    for (const [label,tab] of [["Rent a Vehicle","rent"],["Share a Ride","ride"],["Carry an Errand","carry"]]) {
+    const hero = container.querySelector("section")!
+    expect(hero.textContent).toContain("Campus mobility,")
+    expect(hero.textContent).toContain("reimagined for peers.")
+    expect(container.querySelector(".signature-hero")).toBeNull()
+    expect(hero.querySelector('img[src="/assets/img/photo-f29678913-960.jpg"]')).not.toBeNull()
+    const buttons = Array.from(container.querySelectorAll("button"))
+    for (const [label,tab] of [["Browse Vehicles","rent"],["Find Carpools","ride"],["Explore Deliveries","carry"]]) {
       await act(async()=>buttons.find(b=>b.textContent?.includes(label))!.click())
       expect(onNavigate).toHaveBeenLastCalledWith(tab)
     }
-    await act(async()=>buttons.find(b=>b.textContent?.includes("Join Campus"))!.click())
+    await act(async()=>buttons.find(b=>b.textContent?.includes("Get Started Free"))!.click())
     expect(state.navigate).toHaveBeenLastCalledWith("/register")
     expect(state.calls).toEqual([])
+    expect(container.textContent).not.toContain("Instant Email Alerts")
+    expect(container.textContent).toContain("In-app Updates")
+    await act(async()=>buttons.find(b=>b.textContent?.includes("Install ZENWAY"))!.click())
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("Chrome, Edge, or Brave")
   })
   it("launches all three independent lookup waves in parallel and hides preceding account counts", async () => {
     state.viewer="viewer-a"

@@ -14,7 +14,7 @@ describe("Email Policy Allowlist Enforcement", () => {
     const sql = readFileSync(
       resolve(rootDir, "supabase/migrations/20261228113501_enforce_email_policy_allowlist.sql"),
       "utf8"
-    );
+    ).replace(/\r\n/g, "\n");
     expect(sql).toContain("DROP TRIGGER IF EXISTS notify_exchange_insert ON public.rental_requests;");
     expect(sql).toContain("DROP TRIGGER IF EXISTS notify_exchange_update ON public.rental_requests;");
     expect(sql).toContain("DROP TRIGGER IF EXISTS record_notification_event ON public.rental_requests;");
