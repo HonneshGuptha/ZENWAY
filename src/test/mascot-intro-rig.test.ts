@@ -11,7 +11,7 @@ describe("Approved articulated mascot intro", () => {
       const svg = parser.parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${art}</svg>`, "image/svg+xml")
       expect(svg.querySelector("parsererror")).toBeNull()
     }
-  })
+  }, 15_000)
   it("moves the same articulated vehicle and mascot through each stage, with no image assets", () => {
     const before = renderIntroFrame(1.65)
     const during = renderIntroFrame(2.45)

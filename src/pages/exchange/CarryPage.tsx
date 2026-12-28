@@ -722,12 +722,12 @@ export function CarryPage() {
       </div>}
 
       {/* Tab Controls */}
-      {!focusedBookingId && <div className="flex items-center justify-between gap-4">
-          <div className="grid grid-cols-3 gap-1 bg-muted/60 p-1 rounded-xl w-full sm:w-auto">
+      {!focusedBookingId && <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="grid grid-cols-3 gap-1 bg-muted/60 p-1 rounded-xl w-full sm:w-auto min-w-0">
             {([["browse", "Browse"], ...(user ? [["requester", "My Requests"], ["carrier", "My Deliveries"]] : [])] as const).map(([tab, label]) => (
               <button key={tab} type="button" aria-pressed={activeTab === tab}
                 onClick={() => setActiveTab(tab as "browse" | "requester" | "carrier")}
-                className={`px-2 sm:px-4 min-h-11 rounded-lg text-xs font-semibold transition-colors ${activeTab === tab ? "bg-card shadow-xs text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+                className={`min-w-0 px-1.5 sm:px-4 min-h-11 rounded-lg text-[11px] sm:text-xs font-semibold leading-tight text-center transition-colors ${activeTab === tab ? "bg-card shadow-xs text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
                 {label}
               </button>
             ))}

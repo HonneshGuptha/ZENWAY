@@ -103,7 +103,12 @@ export function ActivityPage() {
           .eq("carrier_id", user.id),
       ])
 
+      if (rentCustomerRes.error) throw rentCustomerRes.error
+      if (myVehiclesRes.error) throw myVehiclesRes.error
+      if (ridePassengerRes.error) throw ridePassengerRes.error
       if (ridesDriverRes.error) throw ridesDriverRes.error
+      if (carryCustomerRes.error) throw carryCustomerRes.error
+      if (carryCarrierRes.error) throw carryCarrierRes.error
 
       const myVehIds = (myVehiclesRes.data || []).map((v) => v.id)
       const ridesAsDriver = ridesDriverRes.data
@@ -130,6 +135,7 @@ export function ActivityPage() {
           : Promise.resolve({ data: null, error: null }),
       ])
 
+      if (rentOwnerRes.error) throw rentOwnerRes.error
       if (driverBookingsRes.error) throw driverBookingsRes.error
 
       // 1. RENT: as renter
