@@ -1,3 +1,4 @@
+import { notificationWorkspaceUrl } from "@/utils/serviceWorkspace"
 import { useRouter } from "@/context/RouterContext"
 import {
   useNotifications,
@@ -42,16 +43,9 @@ export function NotificationsDropdown() {
       await markAsRead(notification.id)
     }
 
-    // Contextual navigation
-    if (notification.type.startsWith("rental_")) {
-      navigate("/rent")
-    } else if (notification.type.startsWith("ride_")) {
-      navigate("/ride")
-    } else if (notification.type.startsWith("carry_")) {
-      navigate("/carry")
-    } else if (notification.type.startsWith("verification_")) {
-      navigate("/verification-status")
-    }
+    const workspace = notificationWorkspaceUrl(notification.type, notification.data)
+    if (workspace) navigate(workspace)
+    else if (notification.type.startsWith("verification_")) navigate("/verification-status")
   }
 
   const getNotificationIcon = (type: string) => {

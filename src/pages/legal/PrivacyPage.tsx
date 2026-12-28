@@ -30,33 +30,39 @@ export function PrivacyPage() {
       </div>
 
       <Card className="border-border/80 shadow-xs">
-        <CardContent className="p-6 sm:p-8 space-y-6 text-xs text-muted-foreground leading-relaxed">
+        <CardContent className="p-5 sm:p-8 space-y-6 text-sm text-muted-foreground leading-relaxed">
           <section className="space-y-2">
             <h2 className="text-sm font-bold text-foreground">1. Student ID & Credential Privacy</h2>
             <p>
-              Uploaded student ID cards and enrollment documents are kept strictly confidential inside a non-public Supabase storage bucket (`student-ids`). They are never exposed publicly, indexed, or shared with third-party advertisers. Only authorized campus administrators can review them to confirm enrollment.
+              Student identity, driving licence and vehicle compliance documents are uploaded to private Supabase Storage buckets for verification. Access is limited to the submitting account where permitted and authorized administrators reviewing the relevant submission. Public listings do not include private document files.
             </p>
           </section>
 
           <section className="space-y-2">
             <h2 className="text-sm font-bold text-foreground">2. Communication & Contact Revelation</h2>
             <p>
-              To protect student privacy and prevent unsolicited contact, phone numbers and direct WhatsApp links are cryptographically locked and revealed only after an exchange request is formally accepted by both parties.
+              The student directory is restricted to authenticated permitted viewers. Phone and email handoff details are fetched for authorized, currently verified participants after a request is accepted. The app uses database authorization, not public contact listings. Some completed exchanges retain authorized contact access for coordination; UPI details are available to eligible participants for outstanding settlement. WhatsApp, calling and email open external apps only when selected.
             </p>
           </section>
 
           <section className="space-y-2">
             <h2 className="text-sm font-bold text-foreground">3. Location Information & Maps</h2>
             <p>
-              Pickup and drop-off coordinates are processed via OpenStreetMap to visualize campus meeting spots. ZENWAY does not run continuous background GPS tracking when the application is not actively engaged in an exchange.
+              Pickup and drop-off locations support map and route displays using OpenStreetMap and OSRM. During an eligible rental, the renter can explicitly choose Start Sharing, subject to the browser location permission. The feature stores the latest position, accuracy and update time, not a route history. The authorized booking owner can view the latest fix while the sharing window remains valid. Stop Sharing, cancellation, return confirmation, the scheduled end, or stale updates end access; expired records are removed by the location service cleanup. The app does not start background GPS when a renter has not opted in.
             </p>
           </section>
 
           <section className="space-y-2">
             <h2 className="text-sm font-bold text-foreground">4. Row Level Security (RLS)</h2>
             <p>
-              All application tables are protected by PostgreSQL Row Level Security (RLS). Users can only access and modify their own data or public listings authorized by campus policies.
+              Database row-level policies, restricted views, and server procedures enforce access to profiles, bookings, payments and verification data. ZENWAY uses Supabase for authentication, database, storage and realtime services, and Vercel for web hosting.
             </p>
+          </section>
+
+          <section className="space-y-2">
+            <h2 className="text-sm font-bold text-foreground">5. Account and Privacy Questions</h2>
+            <p>Use the support page to ask about your data, request a correction or raise a privacy concern. Do not include passwords, licence numbers or document images in ordinary email. Support may need to verify the account before addressing a request.</p>
+            <Button variant="outline" size="sm" onClick={() => navigate("/contact")}>Contact ZENWAY Support</Button>
           </section>
         </CardContent>
       </Card>

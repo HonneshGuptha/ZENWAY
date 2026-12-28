@@ -4,6 +4,8 @@ import { ZenwayLogo } from "@/components/brand/ZenwayLogo"
 import { Button } from "@/components/ui/button"
 import { RefreshCw, Home, AlertTriangle, RotateCcw } from "lucide-react"
 
+import { isModuleLoadError } from "@/lib/deploymentRecovery"
+
 interface ErrorBoundaryProps {
   children: React.ReactNode
   fallback?: React.ReactNode
@@ -53,6 +55,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
       }
 
       const errorMessage = this.state.error?.message || "An unexpected client application error occurred."
+      const moduleLoadError = isModuleLoadError(this.state.error)
 
       return (
         <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-4 sm:p-6 font-sans selection:bg-primary/20">
@@ -65,7 +68,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             {/* Error Recovery Card */}
             <div className="border border-border/80 rounded-2xl bg-card p-6 sm:p-8 shadow-xl space-y-5 text-center">
               <div className="flex justify-center">
-                <ZenwayMascot pose="idle" size="md" />
+                <ZenwayMascot pose="error" size="md" />
               </div>
 
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-destructive/20 bg-destructive/10 text-destructive text-xs font-semibold">
@@ -75,16 +78,18 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
               <div className="space-y-2">
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-                  Something went wrong on campus
+                  {moduleLoadError ? "Refresh ZENWAY to continue" : "Something went wrong on campus"}
                 </h1>
                 <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                  An unexpected client-side error occurred while rendering this view. Your session, bookings, and student account data remain completely safe.
+                  {moduleLoadError
+                    ? "This page could not load. ZENWAY may have been updated, or your connection may have dropped. Reload to try the latest version."
+                    : "An unexpected client-side error occurred while rendering this view. Try again or reload the platform."}
                 </p>
               </div>
 
               {/* Action Buttons */}
               <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
-                <Button
+                {!moduleLoadError && <Button
                   onClick={this.handleReset}
                   size="sm"
                   variant="outline"
@@ -92,7 +97,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                 >
                   <RotateCcw className="size-3.5" />
                   <span>Try Again</span>
-                </Button>
+                </Button>}
                 <Button
                   onClick={this.handleReload}
                   size="sm"

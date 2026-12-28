@@ -97,6 +97,8 @@ export function AdminReportsPage() {
       log.action?.toLowerCase().includes(q) ||
       log.target_entity?.toLowerCase().includes(q) ||
       log.target_id?.toLowerCase().includes(q) ||
+      log.created_at?.toLowerCase().includes(q) ||
+      formatReadableDateTime(log.created_at).toLowerCase().includes(q) ||
       JSON.stringify(log.details)?.toLowerCase().includes(q)
     )
   })
@@ -117,7 +119,7 @@ export function AdminReportsPage() {
               Security Audit Trail & Compliance Reports
             </h1>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Immutable cryptographic log of administrative decisions, security overrides, and key rotations.
+              Append-only audit trail of service lifecycle events and administrative decisions.
             </p>
           </div>
           <Button
@@ -137,7 +139,7 @@ export function AdminReportsPage() {
           <div className="relative w-full sm:w-80">
             <Input
               type="search"
-              placeholder="Search audit trail by action or entity..."
+              placeholder="Search by date, action or entity..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-8 h-9 text-xs"
@@ -145,7 +147,7 @@ export function AdminReportsPage() {
             <Search className="size-3.5 text-muted-foreground absolute left-2.5 top-2.5 pointer-events-none" />
           </div>
           <span className="text-xs font-mono text-muted-foreground">
-            {filteredLogs.length} events logged
+            {filteredLogs.length} of {logs.length} recent events
           </span>
         </div>
 

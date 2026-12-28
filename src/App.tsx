@@ -8,11 +8,15 @@ import { ZenwayLogo } from "@/components/brand/ZenwayLogo"
 import { ThemeToggle } from "@/components/layout/ThemeToggle"
 import { MascotLoader } from "@/components/ui/MascotLoader"
 import { EntryIntro } from "@/components/ui/EntryIntro"
+import { StandalonePermissionOnboarding } from "@/components/onboarding/StandalonePermissionOnboarding"
+import { hasCompletedStandaloneOnboarding } from "@/utils/standaloneOnboarding"
+import { isStandaloneMode } from "@/hooks/usePwaInstall"
 import { hasSeenIntro } from "@/components/ui/mascotConstants"
 import { MascotNotificationToast } from "@/components/notifications/MascotNotificationToast"
 import { useAuth } from "@/context/AuthContext"
 import { useRouter } from "@/context/RouterContext"
 import { pageTransitionVariants } from "@/lib/motion"
+import { loadRentPage, loadRidePage, loadCarryPage, loadActivityPage, loadStudentProfilePage } from "@/lib/studentRouteModules"
 
 // Lazy-loaded auth, onboarding and profile pages
 const LoginPage = React.lazy(() => import("@/pages/auth/LoginPage").then(m => ({ default: m.LoginPage })))
@@ -21,13 +25,13 @@ const ForgotPasswordPage = React.lazy(() => import("@/pages/auth/ForgotPasswordP
 const AuthCallbackPage = React.lazy(() => import("@/pages/auth/AuthCallbackPage").then(m => ({ default: m.AuthCallbackPage })))
 const VerifyStudentPage = React.lazy(() => import("@/pages/onboarding/VerifyStudentPage").then(m => ({ default: m.VerifyStudentPage })))
 const VerificationStatusPage = React.lazy(() => import("@/pages/onboarding/VerificationStatusPage").then(m => ({ default: m.VerificationStatusPage })))
-const StudentProfilePage = React.lazy(() => import("@/pages/profile/StudentProfilePage").then(m => ({ default: m.StudentProfilePage })))
+const StudentProfilePage = React.lazy(loadStudentProfilePage)
 
-// Eagerly imported core exchange tab pages to eliminate route-switch lag when jumping to middle/third navbar tabs
-import { RentPage } from "@/pages/exchange/RentPage"
-import { RidePage } from "@/pages/exchange/RidePage"
-import { CarryPage } from "@/pages/exchange/CarryPage"
-import { ActivityPage } from "@/pages/activity/ActivityPage"
+// Exchange routes are loaded on demand; the verified student dock prefetches on navigation intent.
+const RentPage = React.lazy(loadRentPage)
+const RidePage = React.lazy(loadRidePage)
+const CarryPage = React.lazy(loadCarryPage)
+const ActivityPage = React.lazy(loadActivityPage)
 const ReceiptPage = React.lazy(() => import("@/pages/activity/ReceiptPage").then(m => ({ default: m.ReceiptPage })))
 
 // Support and Legal pages
@@ -87,6 +91,13 @@ function App() {
       return false
     }
   })
+  const [showStandaloneOnboarding, setShowStandaloneOnboarding] = React.useState(() => {
+    try {
+      return isStandaloneMode() && !hasCompletedStandaloneOnboarding()
+    } catch {
+      return false
+    }
+  })
 
   // Optional: Listen for manual replay requests from UI
   React.useEffect(() => {
@@ -95,22 +106,29 @@ function App() {
     return () => window.removeEventListener("zenway:replay-intro", handleReplay)
   }, [])
 
+  const isAdminPath = currentPath.startsWith("/admin")
+
   // 1. Persistent first-visit intro animation plays FIRST on site entry (never show MascotLoader before EntryIntro)
-  if (showIntro) {
+  if (showIntro && !isAdminPath) {
     return <EntryIntro onComplete={() => setShowIntro(false)} />
   }
 
   // 2. Auth hydration loader (renders genuinely while session is being verified, without artificial delays)
   if (isLoading) {
     return (
-      <MascotLoader
-        message="Restoring Campus Session..."
-        fullscreen={true}
-      />
+      isAdminPath ? (
+        <div className="admin-route-shell dark min-h-screen bg-[#09090B]">
+          <MascotLoader message="Restoring Admin Session..." fullscreen={true} />
+        </div>
+      ) : <MascotLoader message="Restoring Campus Session..." fullscreen={true} publicIdentity={!user} />
     )
   }
 
-  const isAdminPath = currentPath.startsWith("/admin")
+  // 3. First-launch permission onboarding in standalone installed PWA mode, before login
+  if (showStandaloneOnboarding && !user && !isAdminPath) {
+    return <StandalonePermissionOnboarding onComplete={() => setShowStandaloneOnboarding(false)} />
+  }
+
   const isKnownAdminPath =
     currentPath === "/admin/login" ||
     currentPath === "/admin/dashboard" ||
@@ -150,7 +168,7 @@ function App() {
   // Render dedicated Admin portal routes outside the student AppShell
   if (isAdminPath) {
     return (
-      <>
+      <div className="admin-route-shell dark min-h-screen bg-[#09090B] text-[#FAFAFA]">
         <RouteGuard>
           <React.Suspense fallback={<PageLoadingFallback />}>
             <AnimatePresence mode="wait">
@@ -217,7 +235,7 @@ function App() {
           </React.Suspense>
         </RouteGuard>
         <MascotNotificationToast />
-      </>
+      </div>
     )
   }
 
@@ -392,7 +410,7 @@ function App() {
           </div>
         </AppShell>
       </RouteGuard>
-      <MascotNotificationToast />
+
     </>
   )
 }

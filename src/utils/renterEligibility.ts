@@ -188,6 +188,19 @@ export function determineRequiredCategory(
 }
 
 /**
+ * Identifies a vehicle-side blocker without requiring the current student's DL.
+ * A missing licence is deliberately not a listing-side blocker: the existing
+ * booking check will fetch the student's authoritative current licence.
+ */
+export function getVehicleBookingBlocker(
+  vehicle: VehicleForEligibility,
+  referenceDate: Date = new Date()
+): EligibilityResult | null {
+  const result = evaluateRenterEligibility(vehicle, null, referenceDate)
+  return result.reason === "UNRESOLVED_REQUIREMENT" ? result : null
+}
+
+/**
  * Evaluates whether a renter is eligible to reserve a specific vehicle.
  * Evaluates current status, approval, expiry, and licence-category endorsement.
  */

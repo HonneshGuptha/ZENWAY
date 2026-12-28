@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase"
+import { rentalWindowError, type RentalAvailabilityWindow } from "@/utils/rentalAvailability"
 import { getRenterDrivingLicenceForEligibility } from "@/services/drivingLicenceService"
 import {
   determineRequiredCategory,
@@ -10,7 +11,7 @@ import {
 
 export interface CreateRentalBookingParams {
   userId: string
-  vehicle: VehicleForEligibility & { id: string }
+  vehicle: VehicleForEligibility & RentalAvailabilityWindow & { id: string }
   startTime: Date
   endTime: Date
 }
@@ -30,6 +31,9 @@ export async function createRentalBookingWithEligibility(
   ) {
     throw new Error("Invalid reservation schedule.")
   }
+
+  const windowError = rentalWindowError(vehicle, startTime, endTime)
+  if (windowError) throw new Error(windowError)
 
   const { requiredCategory } = determineRequiredCategory(vehicle)
   let licenceRecord: LicenceRecordForEligibility | null = null

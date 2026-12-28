@@ -42,52 +42,74 @@ describe("Phase S1 — Notification Webhook Security Helpers", () => {
     expect(validateAppUrl("http://evil.example.com")).toBeNull();
   });
 
-  it("validates webhook payloads and rejects malformed/unsupported requests", () => {
+  it("validates webhook payloads and rejects routine exchange tables and malformed requests", () => {
     const validId = "11111111-2222-3333-4444-555555555555";
     expect(
       validateWebhookPayload({
-        type: "INSERT",
-        table: "rental_requests",
+        type: "UPDATE",
+        table: "student_verifications",
         schema: "public",
-        record: { id: validId },
+        record: { id: validId, status: "approved" },
+        old_record: { status: "pending" },
       })
     ).toEqual({
       ok: true,
       data: {
-        eventType: "INSERT",
-        tableName: "rental_requests",
+        eventType: "UPDATE",
+        tableName: "student_verifications",
         recordId: validId,
-        previousStatus: null,
+        previousStatus: "pending",
       },
     });
+
+    expect(
+      validateWebhookPayload({
+        type: "UPDATE",
+        table: "renter_driving_licences",
+        schema: "public",
+        record: { id: validId, status: "rejected" },
+        old_record: { status: "pending" },
+      }).ok
+    ).toBe(true);
+
+    // Routine exchange tables must be blocked with 403 per email policy
+    for (const prohibited of ["rental_requests", "ride_requests", "carry_requests"]) {
+      const res = validateWebhookPayload({
+        type: "INSERT",
+        table: prohibited,
+        record: { id: validId },
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.status).toBe(403);
+    }
 
     expect(validateWebhookPayload(null).ok).toBe(false);
     expect(
       validateWebhookPayload({
         type: "DELETE",
-        table: "rental_requests",
+        table: "student_verifications",
         record: { id: validId },
       }).ok
     ).toBe(false);
     expect(
       validateWebhookPayload({
-        type: "INSERT",
+        type: "UPDATE",
         table: "profiles",
         record: { id: validId },
       }).ok
     ).toBe(false);
     expect(
       validateWebhookPayload({
-        type: "INSERT",
-        table: "ride_requests",
+        type: "UPDATE",
+        table: "student_verifications",
         schema: "private",
         record: { id: validId },
       }).ok
     ).toBe(false);
     expect(
       validateWebhookPayload({
-        type: "INSERT",
-        table: "carry_requests",
+        type: "UPDATE",
+        table: "renter_driving_licences",
         record: { id: "not-a-uuid" },
       }).ok
     ).toBe(false);
@@ -96,22 +118,28 @@ describe("Phase S1 — Notification Webhook Security Helpers", () => {
   it("builds deterministic deduplication keys", () => {
     const id = "11111111-2222-3333-4444-555555555555";
     expect(
-      buildNotificationDedupKey({
-        eventType: "INSERT",
-        tableName: "rental_requests",
-        recordId: id,
-        previousStatus: null,
-      })
-    ).toBe(`rental_requests:INSERT:${id}`);
+      buildNotificationDedupKey(
+        {
+          eventType: "UPDATE",
+          tableName: "student_verifications",
+          recordId: id,
+          previousStatus: "pending",
+        },
+        "approved"
+      )
+    ).toBe(`student_verifications:DECISION_APPROVED:${id}`);
 
     expect(
-      buildNotificationDedupKey({
-        eventType: "UPDATE",
-        tableName: "ride_requests",
-        recordId: id,
-        previousStatus: "pending",
-      })
-    ).toBe(`ride_requests:UPDATE_ACCEPTED:${id}`);
+      buildNotificationDedupKey(
+        {
+          eventType: "UPDATE",
+          tableName: "renter_driving_licences",
+          recordId: id,
+          previousStatus: "pending",
+        },
+        "rejected"
+      )
+    ).toBe(`renter_driving_licences:DECISION_REJECTED:${id}`);
   });
 });
 

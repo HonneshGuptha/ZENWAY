@@ -7,6 +7,7 @@ import { useRealtimeInvalidation } from "@/hooks/useRealtimeInvalidation"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { StatusBadge } from "@/components/ui/StatusBadge"
+import { isOperationalService, serviceWorkspaceUrl } from "@/utils/serviceWorkspace"
 import { EmptyState } from "@/components/ui/EmptyState"
 import {
   Activity,
@@ -21,11 +22,11 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { pageTransitionVariants } from "@/lib/motion"
-import { formatReadableDateTime } from "@/utils/formatters"
 
 interface UnifiedActivityItem {
   id: string
   service: "rent" | "ride" | "carry"
+  bookingId?: string
   role: "customer" | "provider"
   title: string
   subtitle: string
@@ -58,17 +59,88 @@ export function ActivityPage() {
     try {
       const list: UnifiedActivityItem[] = []
 
-      // 1. RENT: as renter
-      const { data: rentAsCustomer } = await supabase
-        .from("rental_requests")
-        .select(`
-          id, start_time, end_time, total_price, deposit_amount, status, payment_status, payment_arrangement, created_at, updated_at,
-          vehicle:vehicles(title, pickup_location)
-        `)
-        .eq("renter_id", user.id)
+      // Run independent service queries concurrently (2 hops max instead of 8 sequential)
+      const [
+        rentCustomerRes,
+        myVehiclesRes,
+        ridePassengerRes,
+        ridesDriverRes,
+        carryCustomerRes,
+        carryCarrierRes,
+      ] = await Promise.all([
+        supabase
+          .from("rental_requests")
+          .select(`
+            id, start_time, end_time, total_price, deposit_amount, status, payment_status, payment_arrangement, created_at, updated_at,
+            vehicle:vehicles(title, pickup_location)
+          `)
+          .eq("renter_id", user.id),
+        supabase
+          .from("vehicles")
+          .select("id")
+          .eq("owner_id", user.id),
+        supabase
+          .from("ride_requests")
+          .select(`
+            id, seats_requested, total_price, status, payment_status, payment_arrangement, created_at, updated_at,
+            ride:rides(origin_name, destination_name, price_per_seat)
+          `)
+          .eq("passenger_id", user.id),
+        supabase
+          .from("rides")
+          .select("id, origin_name, destination_name, departure_time, price_per_seat, status, created_at")
+          .eq("driver_id", user.id),
+        supabase
+          .from("carry_requests")
+          .select("id, item_title, pickup_location, delivery_location, reward_amount, status, payment_status, payment_arrangement, created_at, updated_at")
+          .eq("requester_id", user.id),
+        supabase
+          .from("carry_offers")
+          .select(`
+            id, request_id, status, created_at,
+            request:carry_requests!carry_offers_request_id_fkey(item_title, pickup_location, delivery_location, reward_amount, status, payment_status, payment_arrangement, updated_at)
+          `)
+          .eq("carrier_id", user.id),
+      ])
 
-      if (rentAsCustomer) {
-        rentAsCustomer.forEach((r: any) => {
+      if (rentCustomerRes.error) throw rentCustomerRes.error
+      if (myVehiclesRes.error) throw myVehiclesRes.error
+      if (ridePassengerRes.error) throw ridePassengerRes.error
+      if (ridesDriverRes.error) throw ridesDriverRes.error
+      if (carryCustomerRes.error) throw carryCustomerRes.error
+      if (carryCarrierRes.error) throw carryCarrierRes.error
+
+      const myVehIds = (myVehiclesRes.data || []).map((v) => v.id)
+      const ridesAsDriver = ridesDriverRes.data
+      const driverRideIds = (ridesAsDriver || []).map((r) => r.id)
+
+      const [rentOwnerRes, driverBookingsRes] = await Promise.all([
+        myVehIds.length > 0
+          ? supabase
+              .from("rental_requests")
+              .select(`
+                id, start_time, end_time, total_price, deposit_amount, status, payment_status, payment_arrangement, created_at, updated_at,
+                vehicle:vehicles(title, pickup_location),
+                renter:public_profiles!rental_requests_renter_id_fkey(full_name)
+              `)
+              .in("vehicle_id", myVehIds)
+          : Promise.resolve({ data: null, error: null }),
+        driverRideIds.length > 0
+          ? supabase
+              .from("ride_requests")
+              .select(`id, ride_id, seats_requested, total_price, status, payment_status, payment_arrangement, created_at, updated_at,
+                ride:rides(origin_name, destination_name, price_per_seat),
+                passenger:public_profiles!ride_requests_passenger_id_fkey(full_name)`)
+              .in("ride_id", driverRideIds)
+          : Promise.resolve({ data: null, error: null }),
+      ])
+
+      if (rentOwnerRes.error) throw rentOwnerRes.error
+      if (driverBookingsRes.error) throw driverBookingsRes.error
+
+      // 1. RENT: as renter
+      if (rentCustomerRes.data) {
+        rentCustomerRes.data.forEach((r: any) => {
           list.push({
             id: r.id,
             service: "rent",
@@ -88,55 +160,30 @@ export function ActivityPage() {
       }
 
       // 2. RENT: as owner
-      const { data: myVehicles } = await supabase
-        .from("vehicles")
-        .select("id")
-        .eq("owner_id", user.id)
-
-      const myVehIds = (myVehicles || []).map((v) => v.id)
-      if (myVehIds.length > 0) {
-        const { data: rentAsOwner } = await supabase
-          .from("rental_requests")
-          .select(`
-            id, start_time, end_time, total_price, deposit_amount, status, payment_status, payment_arrangement, created_at, updated_at,
-            vehicle:vehicles(title, pickup_location),
-            renter:public_profiles!rental_requests_renter_id_fkey(full_name)
-          `)
-          .in("vehicle_id", myVehIds)
-
-        if (rentAsOwner) {
-          rentAsOwner.forEach((r: any) => {
-            list.push({
-              id: r.id,
-              service: "rent",
-              role: "provider",
-              title: `${r.vehicle?.title || "Vehicle"} (Rented by ${r.renter?.full_name || "Student"})`,
-              subtitle: `Pickup: ${r.vehicle?.pickup_location || "Campus"}`,
-              status: r.status,
-              paymentStatus: r.payment_status,
-              paymentArrangement: r.payment_arrangement,
-              settledAt: null,
-              depositAmount: r.deposit_amount,
-              peerName: r.renter?.full_name || "Student",
-              amount: r.total_price,
-              timestamp: r.created_at,
-              rawItem: r,
-            })
+      if (rentOwnerRes.data) {
+        rentOwnerRes.data.forEach((r: any) => {
+          list.push({
+            id: r.id,
+            service: "rent",
+            role: "provider",
+            title: `${r.vehicle?.title || "Vehicle"} (Rented by ${r.renter?.full_name || "Student"})`,
+            subtitle: `Pickup: ${r.vehicle?.pickup_location || "Campus"}`,
+            status: r.status,
+            paymentStatus: r.payment_status,
+            paymentArrangement: r.payment_arrangement,
+            settledAt: null,
+            depositAmount: r.deposit_amount,
+            peerName: r.renter?.full_name || "Student",
+            amount: r.total_price,
+            timestamp: r.created_at,
+            rawItem: r,
           })
-        }
+        })
       }
 
       // 3. RIDE: as passenger
-      const { data: rideAsPassenger } = await supabase
-        .from("ride_requests")
-        .select(`
-          id, seats_requested, total_price, status, payment_status, payment_arrangement, created_at, updated_at,
-          ride:rides(origin_name, destination_name, price_per_seat)
-        `)
-        .eq("passenger_id", user.id)
-
-      if (rideAsPassenger) {
-        rideAsPassenger.forEach((r: any) => {
+      if (ridePassengerRes.data) {
+        ridePassengerRes.data.forEach((r: any) => {
           list.push({
             id: r.id,
             service: "ride",
@@ -154,36 +201,27 @@ export function ActivityPage() {
         })
       }
 
-      // 4. RIDE: as driver
-      const { data: ridesAsDriver } = await supabase
-        .from("rides")
-        .select("id, origin_name, destination_name, departure_time, price_per_seat, status, created_at")
-        .eq("driver_id", user.id)
-
-      if (ridesAsDriver) {
-        ridesAsDriver.forEach((r: any) => {
-          list.push({
-            id: r.id,
-            service: "ride",
-            role: "provider",
-            title: `${r.origin_name} → ${r.destination_name} (Driver)`,
-            subtitle: `Departure: ${formatReadableDateTime(r.departure_time)}`,
-            status: r.status,
-            amount: r.price_per_seat,
-            timestamp: r.created_at,
-            rawItem: r,
-          })
+      // 4. RIDE: as driver — passenger bookings, not unrelated listing IDs.
+      for (const r of driverBookingsRes.data || []) {
+        const ride = ridesAsDriver?.find((item) => item.id === r.ride_id)
+        list.push({
+          id: r.id,
+          service: "ride",
+          role: "provider",
+          title: `${ride?.origin_name || "Campus"} → ${ride?.destination_name || "Campus"} (Driver)`,
+          subtitle: `${r.seats_requested} seat(s) · ${r.passenger?.full_name || "Passenger"}`,
+          status: r.status,
+          paymentStatus: r.payment_status,
+          paymentArrangement: r.payment_arrangement,
+          amount: r.total_price ?? (ride ? ride.price_per_seat * r.seats_requested : null),
+          timestamp: r.created_at,
+          rawItem: r,
         })
       }
 
       // 5. CARRY: as requester
-      const { data: carryAsCustomer } = await supabase
-        .from("carry_requests")
-        .select("id, item_title, pickup_location, delivery_location, reward_amount, status, payment_status, payment_arrangement, created_at, updated_at")
-        .eq("requester_id", user.id)
-
-      if (carryAsCustomer) {
-        carryAsCustomer.forEach((c: any) => {
+      if (carryCustomerRes.data) {
+        carryCustomerRes.data.forEach((c: any) => {
           list.push({
             id: c.id,
             service: "carry",
@@ -202,20 +240,13 @@ export function ActivityPage() {
       }
 
       // 6. CARRY: as carrier
-      const { data: carryAsCarrier } = await supabase
-        .from("carry_offers")
-        .select(`
-          id, status, created_at,
-          request:carry_requests!carry_offers_request_id_fkey(item_title, pickup_location, delivery_location, reward_amount, status, payment_status, payment_arrangement, updated_at)
-        `)
-        .eq("carrier_id", user.id)
-
-      if (carryAsCarrier) {
-        carryAsCarrier.forEach((c: any) => {
+      if (carryCarrierRes.data) {
+        carryCarrierRes.data.forEach((c: any) => {
           const effectiveStatus =
             c.status === "accepted" && c.request?.status ? c.request.status : c.status
           list.push({
             id: c.id,
+            bookingId: c.request_id,
             service: "carry",
             role: "provider",
             title: `${c.request?.item_title || "Item Delivery"} (Carrier Offer)`,
@@ -223,8 +254,8 @@ export function ActivityPage() {
               ? `${c.request.pickup_location} → ${c.request.delivery_location}`
               : "Delivery details unavailable",
             status: effectiveStatus,
-            paymentStatus: c.request?.payment_status,
-            paymentArrangement: c.request?.payment_arrangement,
+            paymentStatus: c.status === "accepted" ? c.request?.payment_status : null,
+            paymentArrangement: c.status === "accepted" ? c.request?.payment_arrangement : null,
             settledAt: null,
             amount: c.request?.reward_amount ?? null,
             timestamp: c.created_at,
@@ -270,7 +301,8 @@ export function ActivityPage() {
     logLabel: "ActivityPage",
   })
 
-  const filteredList = activities.filter((item) => {
+  const closedActivities = activities.filter(item => !isOperationalService({ status: item.status, paymentStatus: item.paymentStatus, amount: item.amount }))
+  const filteredList = closedActivities.filter((item) => {
     const matchesService = activeService === "all" || item.service === activeService
     const matchesRole = activeRole === "all" || item.role === activeRole
     return matchesService && matchesRole
@@ -295,7 +327,7 @@ export function ActivityPage() {
             My Exchange Activity
           </h1>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Track your vehicle bookings, ride shares, and peer delivery milestones in real time.
+            Closed bookings and settled receipts. Current services are available in Rent, Ride and Carry.
           </p>
         </div>
 
@@ -378,11 +410,11 @@ export function ActivityPage() {
           actionLabel="Try Again"
           onAction={() => void fetchAllActivities()}
         />
-      ) : activities.length === 0 ? (
+      ) : closedActivities.length === 0 ? (
         <EmptyState
           variant="no-data"
           title="No exchange activity yet"
-          description="You haven't participated in any vehicle rentals, carpools, or package deliveries yet. Explore campus mobility services below!"
+          description="Finished and settled services will appear here. Continue active bookings in Rent, Ride or Carry."
           actionLabel="Explore Vehicles"
           onAction={() => navigate("/rent")}
           secondaryActionLabel="Browse Rides"
@@ -475,7 +507,7 @@ export function ActivityPage() {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => navigate(`/receipt?service=${item.service}&id=${encodeURIComponent(item.id)}`)}
+                          onClick={() => navigate(`/receipt?service=${item.service}&id=${encodeURIComponent(item.bookingId || item.id)}`)}
                           className="text-xs h-8 gap-1.5 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/10 cursor-pointer"
                         >
                           <Receipt className="size-3.5" />
@@ -487,7 +519,7 @@ export function ActivityPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => navigate(`/${item.service}`)}
+                      onClick={() => navigate(serviceWorkspaceUrl(item.service, item.bookingId || item.id))}
                       className="text-xs h-9 min-h-[44px] sm:min-h-[36px] px-3 gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
                     >
                       <span>View</span>

@@ -8,7 +8,8 @@ const db = vi.hoisted(() => ({ from: vi.fn(), channel: vi.fn(), removeChannel: v
 const auth = vi.hoisted(() => ({ user: null as { id: string } | null }))
 vi.mock("@/lib/supabase", () => ({ supabase: db }))
 vi.mock("@/context/AuthContext", () => ({ useAuth: () => auth }))
-vi.mock("sonner", () => ({ useSonner: () => ({ toasts: [] }) }))
+const sonner = vi.hoisted(() => ({ toasts: [] as { id: string; title: string }[] }))
+vi.mock("sonner", () => ({ useSonner: () => sonner }))
 
 function notification(user_id: string, id: string): NotificationRecord {
   return { id, user_id, type: "rent", title: id, message: id, data: {}, is_read: false, created_at: "" }
@@ -22,6 +23,7 @@ function pendingHistory() {
 }
 
 afterEach(() => {
+  sonner.toasts = []
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   vi.resetAllMocks()
@@ -84,9 +86,10 @@ it.each(["success", "failure"])("isolates A → sign out → B with delayed B hi
       accountA.queueMascotNotification(notification("A", "A-active"))
       accountA.queueMascotNotification(notification("A", "A-queued"))
     })
-    expect(current.activeMascotNotification?.id).toBe("A-active")
+    expect(current.activeMascotNotification?.id).toBe("A-queued")
     const lateInsert = inserts.get("user_id=eq.A")!
 
+    sonner.toasts = [{ id: "stale-a", title: "Account A private toast" }]
     await switchUser(null)
     expectEmpty()
     await switchUser("B")
@@ -110,20 +113,43 @@ it.each(["success", "failure"])("isolates A → sign out → B with delayed B hi
       expect(current.unreadCount).toBe(1)
     }
 
+    sonner.toasts = [...sonner.toasts, { id: "fresh-b", title: "Account B new toast" }]
+    await switchUser("B")
+    expect(current.activeMascotNotification?.id).toBe("sonner-fresh-b")
+    act(() => current.dismissActiveNotification())
     const insertB = inserts.get("user_id=eq.B")!
     act(() => {
-      insertB({ new: notification("B", "B-first") })
-      insertB({ new: notification("B", "B-next") })
+      insertB({ new: { ...notification("B", "B-first"), created_at: "2026-12-25T10:00:00Z" } })
+      insertB({ new: { ...notification("B", "B-next"), created_at: "2026-12-25T10:00:02Z" } })
+      insertB({ new: { ...notification("B", "B-delayed"), created_at: "2026-12-25T10:00:01Z" } })
     })
-    expect(current.activeMascotNotification?.id).toBe("B-first")
-    act(() => current.dismissActiveNotification())
     expect(current.activeMascotNotification?.id).toBe("B-next")
+    expect(current.notifications.map(n => n.id)).toEqual(expect.arrayContaining(["B-first", "B-next", "B-delayed"]))
+    const unreadBeforeDismiss = current.unreadCount
     act(() => current.dismissActiveNotification())
+    expect(current.unreadCount).toBe(unreadBeforeDismiss)
     expect(current.activeMascotNotification).toBeNull()
+    // Burst larger than the initial history query limit, delivered out of order.
+    const burst = Array.from({length: 100}, (_, i) => ({
+      ...notification("B", `B-burst-${i}`),
+      created_at: new Date(Date.UTC(2026, 11, 25, 11, 0, i)).toISOString(),
+    }))
+    act(() => {
+      insertB({new: burst[99]})
+      for (const item of burst.slice(0, 99).reverse()) insertB({new: item})
+    })
+    expect(current.activeMascotNotification?.id).toBe("B-burst-99")
+    expect(current.notifications.filter(n => n.id.startsWith("B-burst-"))).toHaveLength(100)
+    act(() => current.dismissActiveNotification())
+    act(() => insertB({new: {...notification("B", "B-late-after-dismiss"), created_at: burst[12].created_at}}))
+    expect(current.activeMascotNotification).toBeNull()
+    expect(current.notifications.some(n => n.id === "B-late-after-dismiss")).toBe(true)
+    act(() => insertB({new: {...notification("B", "B-future"), created_at: "2026-12-25T12:00:00.000Z"}}))
+    expect(current.activeMascotNotification?.id).toBe("B-future")
     for (const snapshot of snapshots.filter(s => s.user !== "A")) {
       expect(snapshot.ids.every(id => id.startsWith("B-"))).toBe(true)
       expect(snapshot.count).toBeLessThanOrEqual(snapshot.ids.length)
-      expect(snapshot.active === undefined || snapshot.active.startsWith("B-")).toBe(true)
+      expect(snapshot.active === undefined || snapshot.active.startsWith("B-") || snapshot.active === "sonner-fresh-b").toBe(true)
     }
   } finally {
     act(() => root.unmount())

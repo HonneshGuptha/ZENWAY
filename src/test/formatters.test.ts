@@ -11,6 +11,7 @@ describe("formatters utility suite", () => {
     it("extracts first and last initial for multi-word full names", () => {
       expect(getStudentInitials("Honnesh Guptaha")).toBe("HG")
       expect(getStudentInitials("Aarav Kumar Sharma")).toBe("AS")
+      expect(getStudentInitials("Reg Student A (Owner)")).toBe("RA")
     })
 
     it("extracts first two characters for single-word full names", () => {

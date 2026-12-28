@@ -7,6 +7,7 @@ import { RouterProvider } from '@/context/RouterContext'
 import { NotificationProvider } from '@/context/NotificationContext'
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 import './index.css'
+import './signature.css'
 import App from './App.tsx'
 
 Object.defineProperty(window, "__zw_origin", {

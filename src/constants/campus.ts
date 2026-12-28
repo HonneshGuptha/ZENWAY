@@ -61,7 +61,16 @@ export interface CampusLocation {
   category?: "academic" | "hostel" | "transit" | "gate" | "general"
 }
 
+// Approximate RTC campus reference point, not a verified building or gate.
+export const RTC_CAMPUS_LOCATION: CampusLocation = {
+  name: "MSRUAS Peenya RTC Campus",
+  lat: 13.019621,
+  lng: 77.508457,
+  category: "academic",
+}
+
 export const CAMPUS_LANDMARKS: CampusLocation[] = [
+  RTC_CAMPUS_LOCATION,
   { name: "MSRUAS Main Gate (New BEL Road)", lat: 13.0298, lng: 77.5658, category: "gate" },
   { name: "Faculty of Engineering & Tech (FET)", lat: 13.0315, lng: 77.5640, category: "academic" },
   { name: "MSRUAS Central Library", lat: 13.0308, lng: 77.5645, category: "academic" },
@@ -70,6 +79,29 @@ export const CAMPUS_LANDMARKS: CampusLocation[] = [
   { name: "Mathikere Bus Stand & Junction", lat: 13.0335, lng: 77.5585, category: "transit" },
   { name: "Yeshwanthpur Metro Station", lat: 13.0235, lng: 77.5503, category: "transit" },
   { name: "MSRIT Campus Connect Gate", lat: 13.0301, lng: 77.5635, category: "gate" },
-  { name: "Peenya Campus Block", lat: 13.0280, lng: 77.5180, category: "academic" },
   { name: "Hebbal Flyover Junction", lat: 13.0358, lng: 77.5970, category: "transit" },
 ]
+
+/** Resolve only saved landmarks or explicitly selected map pins. Unknown text is not a coordinate. */
+export function resolveCampusLocation(name?: string | null): CampusLocation | null {
+  if (!name?.trim()) return null
+  const normalized = name.trim().toLowerCase()
+  if (["ruas peenya campus", "peenya campus block", "rtc campus"].includes(normalized)) return RTC_CAMPUS_LOCATION
+  const match = CAMPUS_LANDMARKS.find(l => l.name.toLowerCase() === normalized)
+  if (match) return match
+  const pin = name.trim().match(/^Pin: (-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)$/)
+  if (pin && Math.abs(Number(pin[1])) <= 90 && Math.abs(Number(pin[2])) <= 180) {
+    return { name, lat: Number(pin[1]), lng: Number(pin[2]), category: "general" }
+  }
+  return null
+}
+
+/** Text search supports confirmed Peenya campus aliases, not arbitrary gate labels. */
+export function matchesPickupLocation(location: string, query: string): boolean {
+  const normalize = (value: string) => value.toLowerCase().trim().replace(/\s+/g, " ")
+  const value = normalize(location)
+  const term = normalize(query)
+  if (!term || value.includes(term)) return true
+  const isPeenyaTerm = /^(?:msruas |ruas |msramaiah )?peenya(?: rtc)?(?: campus)?$/.test(term) || term === "rtc campus"
+  return isPeenyaTerm && (value.includes("peenya") || value === "rtc campus")
+}

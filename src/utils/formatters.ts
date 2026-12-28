@@ -7,12 +7,13 @@
  * Derives consistent 2-letter uppercase initials for student avatars.
  */
 export function getStudentInitials(fullName?: string | null, email?: string | null): string {
-  if (fullName && fullName.trim()) {
-    const parts = fullName.trim().split(/\s+/)
+  const name = fullName?.replace(/\s*\([^()]*\)\s*$/, "").trim()
+  if (name) {
+    const parts = name.split(/\s+/)
     if (parts.length >= 2) {
       return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
     }
-    return fullName.trim().slice(0, 2).toUpperCase()
+    return name.slice(0, 2).toUpperCase()
   }
   if (email && email.trim()) {
     return email.trim().slice(0, 2).toUpperCase()

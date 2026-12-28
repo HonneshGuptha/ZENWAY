@@ -1,94 +1,93 @@
 import * as React from "react"
 import { supabase } from "@/lib/supabase"
 import { Phone, Mail, User, AlertCircle, Loader2, ShieldCheck } from "lucide-react"
+import { Button } from "@/components/ui/button"
 
 export interface ContactHandoffCardProps {
   service: "rental" | "ride" | "carry"
   requestId: string
+  viewerId: string | undefined
   fallbackName?: string | null
   className?: string
 }
 
 interface AcceptedContact {
-  full_name: string
+  full_name: string | null
   phone: string | null
   email: string | null
 }
 
-export function ContactHandoffCard({
-  service,
-  requestId,
-  fallbackName,
-  className = "",
-}: ContactHandoffCardProps) {
+type ContactState = "idle" | "loading" | "ready" | "unavailable" | "error"
+
+/** Keep private data scoped to the signed-in viewer and this particular exchange. */
+export function ContactHandoffCard(props: ContactHandoffCardProps) {
+  if (!props.viewerId || !props.requestId) return null
+  return <ContactReveal key={`${props.viewerId}:${props.service}:${props.requestId}`} {...props} />
+}
+
+function ContactReveal({ service, requestId, fallbackName, className = "" }: ContactHandoffCardProps) {
   const [contact, setContact] = React.useState<AcceptedContact | null>(null)
-  const [isLoading, setIsLoading] = React.useState(true)
-  const [fetchFailed, setFetchFailed] = React.useState(false)
+  const [state, setState] = React.useState<ContactState>("idle")
+  const generation = React.useRef(0)
+  const pending = React.useRef(false)
+  const panelId = React.useId()
+  const expanded = state !== "idle"
 
-  React.useEffect(() => {
-    let isMounted = true
+  React.useEffect(() => () => { generation.current++ }, [])
 
-    async function fetchContact() {
-      if (!requestId) {
-        setIsLoading(false)
-        return
-      }
+  const hide = () => {
+    generation.current++
+    pending.current = false
+    setContact(null)
+    setState("idle")
+  }
 
-      try {
-        setIsLoading(true)
-        setFetchFailed(false)
-
-        const { data, error } = await (supabase.rpc as any)("get_accepted_contact", {
-          p_service: service,
-          p_request_id: requestId,
-        })
-
-        if (!isMounted) return
-
-        if (error) {
-          console.warn("[ContactHandoffCard] RPC error:", error.message)
-          setFetchFailed(true)
-          return
-        }
-
-        if (data && Array.isArray(data) && data.length > 0) {
-          setContact(data[0] as unknown as AcceptedContact)
-        } else {
-          setContact(null)
-        }
-      } catch (err: any) {
-        console.error("[ContactHandoffCard] Fetch error:", err)
-        if (isMounted) setFetchFailed(true)
-      } finally {
-        if (isMounted) setIsLoading(false)
-      }
+  const reveal = async () => {
+    if (pending.current) return
+    pending.current = true
+    const request = ++generation.current
+    setContact(null)
+    setState("loading")
+    try {
+      const { data, error } = await supabase.rpc("get_accepted_contact", {
+        p_service: service,
+        p_request_id: requestId,
+      })
+      if (generation.current !== request) return
+      if (error) setState("error")
+      else if (data?.[0]) {
+        setContact(data[0])
+        setState("ready")
+      } else setState("unavailable")
+    } catch {
+      if (generation.current === request) setState("error")
+    } finally {
+      if (generation.current === request) pending.current = false
     }
+  }
 
-    fetchContact()
-
-    return () => {
-      isMounted = false
-    }
-  }, [service, requestId])
-
-  if (isLoading) {
-    return (
-      <div className={`mt-3 p-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 flex items-center justify-center gap-2 text-xs text-muted-foreground ${className}`}>
-        <Loader2 className="size-3.5 animate-spin text-emerald-600 dark:text-emerald-400" />
-        <span>Loading verified contact details...</span>
+  return (
+    <section className={`mt-3 space-y-2 ${className}`}>
+      <Button type="button" size="sm" variant="outline" aria-expanded={expanded} aria-controls={panelId}
+        onClick={() => expanded ? hide() : void reveal()}>
+        <ShieldCheck className="size-3.5" />
+        {expanded ? "Hide contact details" : "Show verified contact details"}
+      </Button>
+      <div id={panelId} hidden={!expanded}>
+        {state === "loading" && <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-3.5 animate-spin" />Loading verified contact details…</p>}
+        {(state === "error" || state === "unavailable") && (
+          <div className="space-y-2">
+            <p role="status" className="text-xs text-muted-foreground">{state === "error" ? "Unable to load contact details. Please try again." : "Contact details are currently unavailable."}</p>
+            <Button type="button" size="sm" variant="outline" onClick={() => void reveal()}>Try again</Button>
+          </div>
+        )}
+        {state === "ready" && contact && <ContactDetails contact={contact} service={service} fallbackName={fallbackName} />}
       </div>
-    )
-  }
+    </section>
+  )
+}
 
-  // If request is not accepted or user is not authorized, don't show the card
-  if (!contact && !fetchFailed) {
-    return null
-  }
-
-  if (fetchFailed || !contact) {
-    return null
-  }
-
+function ContactDetails({ contact, service, fallbackName }: { contact: AcceptedContact; service: ContactHandoffCardProps["service"]; fallbackName?: string | null }) {
   // Parse phone number into clean 10-digit Indian mobile format
   const rawDigits = (contact.phone || "").replace(/\D/g, "")
   const tenDigitPhone =
@@ -121,7 +120,7 @@ export function ContactHandoffCard({
 
   return (
     <div
-      className={`mt-3 p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 dark:bg-emerald-950/20 text-foreground transition-all shadow-xs ${className}`}
+      className={`mt-3 p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 dark:bg-emerald-950/20 text-foreground transition-all shadow-xs`}
     >
       <div className="flex items-center justify-between gap-2 pb-2 border-b border-emerald-500/20">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">

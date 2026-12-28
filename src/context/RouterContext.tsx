@@ -54,6 +54,7 @@ export function RouterProvider({ children }: { children: React.ReactNode }) {
       // Scroll to top on page change if not an anchor link
       if (!url.hash) {
         window.scrollTo({ top: 0, behavior: "smooth" })
+        document.querySelector("main.signature-main")?.scrollTo?.({ top: 0, behavior: "auto" })
       }
     },
     []

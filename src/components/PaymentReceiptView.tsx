@@ -77,7 +77,7 @@ export const PaymentReceiptView: React.FC<PaymentReceiptViewProps> = ({
           }
           transition={animateCelebration ? { duration: 0.85, ease: "easeInOut" } : undefined}
         >
-          <ZenwayMascot pose="standing" size={88} />
+          <ZenwayMascot pose="payment" size={88} />
         </motion.div>
         {celebrate && (
           <motion.span

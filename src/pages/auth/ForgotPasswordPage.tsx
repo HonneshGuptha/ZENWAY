@@ -107,6 +107,8 @@ export function ForgotPasswordPage() {
                   <div className="relative">
                     <Input
                       id="forgot-email"
+                      name="email"
+                      autoComplete="username"
                       type="email"
                       required
                       placeholder="student@example.com"

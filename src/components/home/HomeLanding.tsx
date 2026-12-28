@@ -1,5 +1,5 @@
 import * as React from "react"
-import { motion, type Variants } from "motion/react"
+import { motion, useReducedMotion, type Variants } from "motion/react"
 import {
   KeyRound,
   Car,
@@ -28,7 +28,7 @@ import { ZenwayLogo } from "@/components/brand/ZenwayLogo"
 import type { NavTab } from "@/components/layout/Header"
 import { useRouter } from "@/context/RouterContext"
 import { useAuth } from "@/context/AuthContext"
-import { usePwaInstall } from "@/hooks/usePwaInstall"
+import { usePwaInstall, getInstallFallbackInstruction } from "@/hooks/usePwaInstall"
 import { EASE_APPLE, DURATION } from "@/lib/motion"
 import { clearIntroSeen } from "@/components/ui/mascotConstants"
 
@@ -76,22 +76,23 @@ const sectionRevealVariants: Variants = {
 
 export function HomeLanding({ onNavigate }: HomeLandingProps) {
   const { navigate } = useRouter()
+  const prefersReducedMotion = useReducedMotion()
   const { user, isVerified, isPending, isUnverified } = useAuth()
-  const { isInstallAvailable, canPromptInstall, isIos, triggerInstall } = usePwaInstall()
-  const [showIosInstallHint, setShowIosInstallHint] = React.useState(false)
+  const { isInstalled, canPromptInstall, isIos, installPlatform, triggerInstall } = usePwaInstall()
+  const [showInstallHint, setShowInstallHint] = React.useState(false)
 
   const handleInstallClick = () => {
     if (canPromptInstall) {
       void triggerInstall()
-    } else if (isIos) {
-      setShowIosInstallHint((prev) => !prev)
+    } else {
+      setShowInstallHint((prev) => !prev)
     }
   }
 
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id)
     if (el) {
-      el.scrollIntoView({ behavior: "smooth" })
+      el.scrollIntoView({ behavior: prefersReducedMotion ? "auto" : "smooth" })
     }
   }
 
@@ -125,7 +126,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
 
         <motion.div
           variants={heroContainerVariants}
-          initial="hidden"
+          initial={prefersReducedMotion ? false : "hidden"}
           animate="visible"
           className="space-y-10 sm:space-y-12"
         >
@@ -238,7 +239,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
 
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs font-bold bg-primary text-primary-foreground px-3 py-1.5 rounded-lg shadow-xs">
-                    From ₹15/hr
+                    Example ₹15/hr
                   </span>
                 </div>
               </div>
@@ -304,7 +305,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
               <div className="flex flex-wrap gap-2 pt-1">
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-muted/80 px-3 py-1.5 rounded-lg text-foreground border border-border/60">
                   <Bike className="size-3.5 text-primary" />
-                  Bicycles (₹15/hr)
+                  Bicycles
                 </span>
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold bg-muted/80 px-3 py-1.5 rounded-lg text-foreground border border-border/60">
                   <Zap className="size-3.5 text-amber-500" />
@@ -379,6 +380,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
 
               {/* Route Matching Snippet */}
               <div className="p-3.5 rounded-xl border border-border/70 bg-muted/40 space-y-2 text-xs">
+                <p className="text-[11px] font-semibold text-muted-foreground">Illustrative route, not a live listing</p>
                 <div className="flex items-center justify-between font-semibold text-foreground">
                   <div className="flex items-center gap-1.5">
                     <Users className="size-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -387,7 +389,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
                   <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">₹40/seat</span>
                 </div>
                 <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                  <span>Departure: Today, 5:30 PM</span>
+                  <span>Example departure: 5:30 PM</span>
                   <span>2 seats open</span>
                 </div>
               </div>
@@ -482,10 +484,10 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
 
               <div className="space-y-2">
                 <h3 className="font-heading text-2xl font-extrabold text-foreground">
-                  Anti-Scraping Contact Protection
+                  Verified Contact Access
                 </h3>
                 <p className="text-sm text-muted-foreground leading-relaxed">
-                  Student phone numbers and WhatsApp links remain confidential and protected by backend privacy controls until an exchange request is formally accepted by the owner. No scrapers, no spam, and zero public data leaks.
+                  Phone numbers are not shown on public listings. Authorized participants can request verified contact details after acceptance, subject to current standing and booking status.
                 </p>
               </div>
 
@@ -493,9 +495,9 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
                 <div className="p-3 rounded-xl bg-background/60 border border-border/60 space-y-1">
                   <span className="font-semibold text-foreground flex items-center gap-1.5">
                     <Send className="size-3 text-emerald-600 dark:text-emerald-400" />
-                    Instant Email Alerts
+                    In-app Updates
                   </span>
-                  <p className="text-[11px] text-muted-foreground">Automated database email notifications trigger immediately.</p>
+                  <p className="text-[11px] text-muted-foreground">Booking and exchange updates appear in your ZENWAY notifications.</p>
                 </div>
                 <div className="p-3 rounded-xl bg-background/60 border border-border/60 space-y-1">
                   <span className="font-semibold text-foreground flex items-center gap-1.5">
@@ -537,7 +539,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
           <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
             From search to campus meetup in three simple, privacy-first steps.
           </p>
-          {isInstallAvailable && (
+          {!isInstalled && (
             <div className="pt-2 flex flex-col items-center gap-2">
               <Button
                 type="button"
@@ -548,17 +550,17 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
                 <Download className="size-3.5 text-primary" />
                 <span>Install ZENWAY</span>
               </Button>
-              {showIosInstallHint && isIos && !canPromptInstall && (
+              {showInstallHint && !canPromptInstall && (
                 <div
                   role="status"
                   className="flex w-fit max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs text-foreground shadow-sm"
                 >
                   <Share className="size-3.5 shrink-0 text-primary" />
-                  <span>Tap Share → Add to Home Screen</span>
+                  <span>{isIos ? "Tap Share → Add to Home Screen" : getInstallFallbackInstruction(installPlatform)}</span>
                   <button
                     type="button"
                     aria-label="Close install hint"
-                    onClick={() => setShowIosInstallHint(false)}
+                    onClick={() => setShowInstallHint(false)}
                     className="ml-1 cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-foreground"
                   >
                     <X className="size-3" />
@@ -622,15 +624,15 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
             </div>
             <div className="space-y-2">
               <h3 className="font-heading text-lg font-bold text-foreground">
-                Automated Email Approval
+                Review and Confirm
               </h3>
               <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                The listing owner receives an automated notification email via database webhook to approve or decline the exchange immediately.
+                The listing owner receives an in-app request and can review, approve or decline the exchange in ZENWAY.
               </p>
             </div>
             <div className="pt-2 flex items-center gap-2 text-xs text-muted-foreground font-medium border-t border-border/50">
               <Send className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Instant Email Alerts</span>
+              <span>In-app Updates</span>
             </div>
           </motion.div>
 
@@ -1012,7 +1014,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
             <span className="font-mono text-muted-foreground/60">•</span>
             <span className="font-mono text-[10px]">Verified &amp; Student-Protected</span>
             <span className="font-mono text-muted-foreground/60">•</span>
-            <span className="font-mono text-[10px]">Instant Email Alerts</span>
+            <span className="font-mono text-[10px]">In-app Updates</span>
           </div>
         </div>
       </footer>

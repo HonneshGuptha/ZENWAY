@@ -7,6 +7,7 @@ import {
   validateAppUrl,
   validateWebhookPayload,
   type SupportedTable,
+  type VerificationDecision,
 } from "./security.ts";
 
 const JSON_HEADERS = {
@@ -15,66 +16,71 @@ const JSON_HEADERS = {
   "Cache-Control": "no-store",
 };
 
-interface NotificationEmailTemplate {
+interface VerificationEmailTemplate {
+  name: string;
+  accent: string;
+  accentDark: string;
   subject: string;
   heading: string;
   subheading: string;
   body: string;
 }
 
-const serviceTemplates = {
-  rental_requests: {
-    name: "Rental",
-    accent: "#059669",
-    accentDark: "#047857",
-    insert: {
-      subject: "New Rental Request on ZENWAY",
-      heading: "A new rental request needs your review.",
-      subheading: "Someone has requested to rent your vehicle.",
-      body: "Review the renter's details and requested dates, then confirm or decline the request in your ZENWAY dashboard.",
-    },
-    accepted: {
-      subject: "Your ZENWAY Rental Request Was Accepted!",
-      heading: "Your rental request was accepted!",
-      subheading: "Your vehicle booking is confirmed.",
-      body: "Review the rental details and coordinate the pickup with the vehicle owner through your ZENWAY dashboard.",
-    },
-  },
-  ride_requests: {
-    name: "Carpool",
-    accent: "#2563eb",
-    accentDark: "#1d4ed8",
-    insert: {
-      subject: "New Carpool Seat Request on ZENWAY",
-      heading: "A passenger is requesting a carpool seat.",
-      subheading: "A new seat request is waiting for your review.",
-      body: "Check the passenger's details and trip information, then confirm or decline the seat request in your ZENWAY dashboard.",
-    },
-    accepted: {
-      subject: "Your ZENWAY Carpool Request Was Accepted!",
-      heading: "Your carpool seat request was accepted!",
-      subheading: "Your place in the carpool is confirmed.",
-      body: "Review the trip details and coordinate with the driver through your ZENWAY dashboard.",
-    },
-  },
-  carry_requests: {
-    name: "Carry Items",
-    accent: "#d97706",
-    accentDark: "#b45309",
-    insert: {
-      subject: "New Carry Item Request on ZENWAY",
-      heading: "Your carry item request is now posted.",
-      subheading: "Campus carriers can now review your item and delivery details.",
-      body: "Check your ZENWAY dashboard for offers from campus carriers and choose the offer that works best for you.",
-    },
-    accepted: {
-      subject: "Your ZENWAY Carry Item Request Was Accepted!",
-      heading: "A carrier has accepted your carry item request!",
-      subheading: "Your delivery request has been matched with a carrier.",
-      body: "Review the pickup and delivery details, then coordinate with your assigned carrier through your ZENWAY dashboard.",
-    },
-  },
-} as const;
+function buildVerificationTemplate(
+  tableName: SupportedTable,
+  decision: VerificationDecision,
+  rejectionReason: string | null
+): VerificationEmailTemplate {
+  const isApproved = decision === "approved";
+  const accent = isApproved ? "#059669" : "#dc2626";
+  const accentDark = isApproved ? "#047857" : "#b91c1c";
+
+  if (tableName === "student_verifications") {
+    return isApproved
+      ? {
+          name: "Student ID Verification",
+          accent,
+          accentDark,
+          subject: "Your ZENWAY Student ID Verification Was Approved",
+          heading: "Your Student ID has been verified!",
+          subheading: "Your campus mobility account now has full verified student access.",
+          body: "You can now browse, book, and participate in verified student-only RENT, RIDE, and CARRY exchanges on ZENWAY.",
+        }
+      : {
+          name: "Student ID Verification",
+          accent,
+          accentDark,
+          subject: "Update on Your ZENWAY Student ID Verification",
+          heading: "Your Student ID submission requires attention.",
+          subheading: rejectionReason
+            ? `Review note: ${rejectionReason}`
+            : "Your submitted Student ID could not be verified.",
+          body: "Please review the feedback in your ZENWAY verification page and submit a clear, valid student ID image.",
+        };
+  }
+
+  return isApproved
+    ? {
+        name: "Driving Licence Verification",
+        accent,
+        accentDark,
+        subject: "Your ZENWAY Driving Licence Verification Was Approved",
+        heading: "Your Driving Licence has been verified!",
+        subheading: "You are now eligible to book matching motorized vehicles on ZENWAY.",
+        body: "Your approved driving licence categories are active in your ZENWAY profile for motorized vehicle rentals.",
+      }
+    : {
+        name: "Driving Licence Verification",
+        accent,
+        accentDark,
+        subject: "Update on Your ZENWAY Driving Licence Verification",
+        heading: "Your Driving Licence submission requires attention.",
+        subheading: rejectionReason
+          ? `Review note: ${rejectionReason}`
+          : "Your submitted Driving Licence could not be verified.",
+        body: "Please check the review note in your ZENWAY profile and upload a clear, valid driving licence to book motorized vehicles.",
+      };
+}
 
 function jsonResponse(body: Record<string, unknown>, status: number): Response {
   return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
@@ -83,17 +89,16 @@ function jsonResponse(body: Record<string, unknown>, status: number): Response {
 async function resolveAuthoritativeRecipient(
   supabase: ReturnType<typeof createClient>,
   tableName: SupportedTable,
-  eventType: "INSERT" | "UPDATE",
   recordId: string,
   previousStatus: string | null
 ): Promise<
-  | { ok: true; recipientId: string }
+  | { ok: true; recipientId: string; decision: VerificationDecision; rejectionReason: string | null }
   | { ok: false; status: number; ignore?: boolean; reason: string }
 > {
-  if (tableName === "rental_requests") {
+  if (tableName === "student_verifications") {
     const { data, error } = await supabase
-      .from("rental_requests")
-      .select("id, owner_id, renter_id, status")
+      .from("student_verifications")
+      .select("id, user_id, status, rejection_reason")
       .eq("id", recordId)
       .maybeSingle();
 
@@ -101,46 +106,25 @@ async function resolveAuthoritativeRecipient(
       return { ok: false, status: 404, reason: "Authoritative record not found" };
     }
 
-    if (eventType === "INSERT") {
-      return { ok: true, recipientId: data.owner_id };
-    }
-
-    if (data.status !== "accepted" || previousStatus === "accepted") {
+    if (data.status !== "approved" && data.status !== "rejected") {
       return { ok: false, status: 200, ignore: true, reason: "Status transition ignored" };
     }
-    return { ok: true, recipientId: data.renter_id };
-  }
-
-  if (tableName === "ride_requests") {
-    const { data, error } = await supabase
-      .from("ride_requests")
-      .select("id, ride_id, passenger_id, status, rides!inner(driver_id)")
-      .eq("id", recordId)
-      .maybeSingle();
-
-    if (error || !data) {
-      return { ok: false, status: 404, reason: "Authoritative record not found" };
-    }
-
-    if (eventType === "INSERT") {
-      const rideRel = Array.isArray(data.rides) ? data.rides[0] : data.rides;
-      const driverId = (rideRel as { driver_id?: string } | null)?.driver_id;
-      if (!driverId) {
-        return { ok: false, status: 404, reason: "Authoritative ride driver not found" };
-      }
-      return { ok: true, recipientId: driverId };
-    }
-
-    if (data.status !== "accepted" || previousStatus === "accepted") {
+    if (previousStatus === data.status) {
       return { ok: false, status: 200, ignore: true, reason: "Status transition ignored" };
     }
-    return { ok: true, recipientId: data.passenger_id };
+
+    return {
+      ok: true,
+      recipientId: data.user_id,
+      decision: data.status,
+      rejectionReason: data.rejection_reason ?? null,
+    };
   }
 
-  // carry_requests
+  // renter_driving_licences
   const { data, error } = await supabase
-    .from("carry_requests")
-    .select("id, requester_id, status")
+    .from("renter_driving_licences")
+    .select("id, user_id, status, rejection_reason, is_current")
     .eq("id", recordId)
     .maybeSingle();
 
@@ -148,10 +132,19 @@ async function resolveAuthoritativeRecipient(
     return { ok: false, status: 404, reason: "Authoritative record not found" };
   }
 
-  if (eventType === "UPDATE" && (data.status !== "accepted" || previousStatus === "accepted")) {
+  if (data.is_current === false || (data.status !== "approved" && data.status !== "rejected")) {
     return { ok: false, status: 200, ignore: true, reason: "Status transition ignored" };
   }
-  return { ok: true, recipientId: data.requester_id };
+  if (previousStatus === data.status) {
+    return { ok: false, status: 200, ignore: true, reason: "Status transition ignored" };
+  }
+
+  return {
+    ok: true,
+    recipientId: data.user_id,
+    decision: data.status,
+    rejectionReason: data.rejection_reason ?? null,
+  };
 }
 
 Deno.serve(async (req: Request) => {
@@ -186,7 +179,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Server configuration error" }, 500);
     }
 
-    // 3. Parse and validate webhook payload
+    // 3. Parse and validate webhook payload (enforces strict email allowlist)
     let rawBody: unknown;
     try {
       rawBody = await req.json();
@@ -212,7 +205,6 @@ Deno.serve(async (req: Request) => {
     const authResolution = await resolveAuthoritativeRecipient(
       supabase,
       validated.tableName,
-      validated.eventType,
       validated.recordId,
       validated.previousStatus
     );
@@ -227,11 +219,16 @@ Deno.serve(async (req: Request) => {
     const recipientId = authResolution.recipientId;
 
     // 5. Idempotency / replay protection
-    const dedupKey = buildNotificationDedupKey(validated);
+    const dedupKey = buildNotificationDedupKey(validated, authResolution.decision);
     const { data: intent, error: intentError } = await supabase
-      .from("notification_event_intents").select("recipient_id").eq("dedup_key", dedupKey).maybeSingle();
+      .from("notification_event_intents")
+      .select("recipient_id")
+      .eq("dedup_key", dedupKey)
+      .maybeSingle();
     if (intentError) return jsonResponse({ error: "Event lookup unavailable" }, 503);
-    if (!intent || intent.recipient_id !== recipientId) return jsonResponse({ error: "Unconfirmed event" }, 409);
+    if (!intent || intent.recipient_id !== recipientId) {
+      return jsonResponse({ error: "Unconfirmed event" }, 409);
+    }
 
     const { data: claim, error: claimError } = await supabase.rpc("claim_notification_dispatch", {
       p_dedup_key: dedupKey,
@@ -288,16 +285,18 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Recipient email unavailable" }, 404);
     }
 
-    const serviceTemplate = serviceTemplates[validated.tableName];
-    const emailTemplate: NotificationEmailTemplate =
-      validated.eventType === "INSERT" ? serviceTemplate.insert : serviceTemplate.accepted;
+    const emailTemplate = buildVerificationTemplate(
+      validated.tableName,
+      authResolution.decision,
+      authResolution.rejectionReason
+    );
 
     // 7. Escape all user-controlled and dynamic values before HTML interpolation
     const safeRecipientName = escapeHtml(rawName);
     const safeRecipientEmail = escapeHtml(recipientEmail);
     const safeAppUrl = escapeHtml(appUrl);
     const safeSubject = escapeHtml(emailTemplate.subject);
-    const safeServiceName = escapeHtml(serviceTemplate.name);
+    const safeServiceName = escapeHtml(emailTemplate.name);
     const safeHeading = escapeHtml(emailTemplate.heading);
     const safeSubheading = escapeHtml(emailTemplate.subheading);
     const safeBody = escapeHtml(emailTemplate.body);
@@ -316,8 +315,8 @@ Deno.serve(async (req: Request) => {
       <td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 580px; background-color: #1e293b; border-radius: 12px; border: 1px solid #334155; overflow: hidden; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);">
           <tr>
-            <td style="padding: 32px 32px 24px; background: linear-gradient(135deg, ${serviceTemplate.accent} 0%, ${serviceTemplate.accentDark} 100%); text-align: left;">
-              <span style="font-size: 13px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #a7f3d0;">ZENWAY ${safeServiceName}</span>
+            <td style="padding: 32px 32px 24px; background: linear-gradient(135deg, ${emailTemplate.accent} 0%, ${emailTemplate.accentDark} 100%); text-align: left;">
+              <span style="font-size: 13px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #ffffff;">ZENWAY ${safeServiceName}</span>
               <h1 style="margin: 8px 0 0; font-size: 24px; font-weight: 800; color: #ffffff; letter-spacing: -0.02em;">ZENWAY</h1>
             </td>
           </tr>
@@ -326,7 +325,7 @@ Deno.serve(async (req: Request) => {
               <p style="margin: 0 0 16px; font-size: 16px; line-height: 24px; color: #94a3b8;">
                 Hi <strong style="color: #f8fafc;">${safeRecipientName}</strong>,
               </p>
-              <div style="background-color: #0f172a; border-left: 4px solid ${serviceTemplate.accent}; border-radius: 6px; padding: 18px 20px; margin: 24px 0;">
+              <div style="background-color: #0f172a; border-left: 4px solid ${emailTemplate.accent}; border-radius: 6px; padding: 18px 20px; margin: 24px 0;">
                 <p style="margin: 0; font-size: 17px; font-weight: 600; line-height: 26px; color: #f1f5f9;">
                   ${safeHeading}
                 </p>
@@ -339,7 +338,7 @@ Deno.serve(async (req: Request) => {
               </p>
               <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin: 32px 0 16px;">
                 <tr>
-                  <td align="center" style="border-radius: 8px; background-color: ${serviceTemplate.accent};">
+                  <td align="center" style="border-radius: 8px; background-color: ${emailTemplate.accent};">
                     <a href="${safeAppUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 14px 28px; font-size: 15px; font-weight: 600; color: #ffffff; text-decoration: none; border-radius: 8px; letter-spacing: 0.01em;">
                       Log In to ZENWAY Dashboard &rarr;
                     </a>
@@ -396,7 +395,6 @@ Deno.serve(async (req: Request) => {
         signal: AbortSignal.timeout(10000),
       });
     } catch (fetchErr: unknown) {
-      // A lost response can follow acceptance by the provider.
       await supabase.rpc("complete_notification_dispatch", {
         p_dedup_key: dedupKey,
         p_claim_token: claimToken,
@@ -435,7 +433,7 @@ Deno.serve(async (req: Request) => {
     if (receiptError) return jsonResponse({ error: "Delivery pending reconciliation" }, 503);
 
     console.log(
-      `[notify-exchange] Dispatched ${validated.eventType} notification for ${validated.tableName} (${validated.recordId})`
+      `[notify-exchange] Dispatched ${authResolution.decision} verification email for ${validated.tableName} (${validated.recordId})`
     );
 
     return jsonResponse(
@@ -443,6 +441,7 @@ Deno.serve(async (req: Request) => {
         success: true,
         event: validated.eventType,
         table: validated.tableName,
+        decision: authResolution.decision,
       },
       200
     );

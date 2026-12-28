@@ -64,7 +64,8 @@ function fixture(confirmed = true) {
         delete() { this.operation = "delete"; return this; },
         maybeSingle() {
           const rows = {
-            rental_requests: { owner_id: id, renter_id: id, status: "accepted" },
+            student_verifications: { id, user_id: id, status: "approved", rejection_reason: null },
+            renter_driving_licences: { id, user_id: id, status: "rejected", rejection_reason: "<script>bad</script>", is_current: true },
             notification_event_intents: confirmed ? { recipient_id: id } : null,
             profiles: { full_name: "<script>marker</script>", email: "qa@example.test" }
           };
@@ -80,9 +81,9 @@ function fixture(confirmed = true) {
     require: (name) => name.includes("supabase-js") ? { createClient: () => db } : security,
     Deno: { env: { get: (key) => key === "APP_URL" ? "https://example.test" : "configured" }, serve: fn => { handler = fn; } }
   });
-  const send = () => handler(new Request("https://example.test/hook", { method: "POST",
+  const send = (table = "student_verifications") => handler(new Request("https://example.test/hook", { method: "POST",
     headers: { "x-zenway-webhook-secret": "configured" },
-    body: JSON.stringify({ table: "rental_requests", type: "UPDATE", record: { id }, old_record: { status: "pending" } })
+    body: JSON.stringify({ table, type: "UPDATE", record: { id }, old_record: { status: "pending" } })
   }));
   return { send, transport, receipts };
 }
@@ -127,5 +128,5 @@ it("bounds retryable attempts at 3 and prevents stale claim overwrites", async (
   // 4th attempt exceeds bounded attempt_count < 3
   expect((await send()).status).toBe(409);
   expect(transport).toHaveBeenCalledTimes(3);
-  expect(receipts.get(`rental_requests:UPDATE_ACCEPTED:${id}`).attempt_count).toBe(3);
+  expect(receipts.get(`student_verifications:DECISION_APPROVED:${id}`).attempt_count).toBe(3);
 });

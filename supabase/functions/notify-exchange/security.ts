@@ -1,5 +1,6 @@
-export type SupportedTable = "rental_requests" | "ride_requests" | "carry_requests";
-export type SupportedEventType = "INSERT" | "UPDATE";
+export type SupportedTable = "student_verifications" | "renter_driving_licences";
+export type SupportedEventType = "UPDATE";
+export type VerificationDecision = "approved" | "rejected";
 
 export interface ValidatedWebhookRequest {
   eventType: SupportedEventType;
@@ -11,10 +12,18 @@ export interface ValidatedWebhookRequest {
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const SUPPORTED_TABLES = new Set<string>([
+export const ALLOWED_EMAIL_TABLES = new Set<string>([
+  "student_verifications",
+  "renter_driving_licences",
+]);
+
+export const PROHIBITED_EXCHANGE_TABLES = new Set<string>([
   "rental_requests",
   "ride_requests",
   "carry_requests",
+  "carry_offers",
+  "vehicles",
+  "rides",
 ]);
 
 /**
@@ -71,7 +80,8 @@ export function validateAppUrl(rawUrl: string | undefined): string | null {
 }
 
 /**
- * Validates incoming webhook JSON structure without trusting any caller-supplied recipient or status.
+ * Validates incoming webhook JSON structure and enforces the strict email event allowlist.
+ * Routine exchange tables (rental_requests, ride_requests, carry_requests) are explicitly blocked.
  */
 export function validateWebhookPayload(
   payload: unknown
@@ -89,12 +99,24 @@ export function validateWebhookPayload(
     return { ok: false, status: 400, reason: "Unsupported schema" };
   }
 
-  if (eventType !== "INSERT" && eventType !== "UPDATE") {
-    return { ok: false, status: 400, reason: "Unsupported event type" };
+  if (typeof tableName !== "string") {
+    return { ok: false, status: 400, reason: "Unsupported table" };
   }
 
-  if (typeof tableName !== "string" || !SUPPORTED_TABLES.has(tableName)) {
+  if (PROHIBITED_EXCHANGE_TABLES.has(tableName)) {
+    return {
+      ok: false,
+      status: 403,
+      reason: "Email policy violation: routine exchange emails are prohibited",
+    };
+  }
+
+  if (!ALLOWED_EMAIL_TABLES.has(tableName)) {
     return { ok: false, status: 400, reason: "Unsupported table" };
+  }
+
+  if (eventType !== "UPDATE") {
+    return { ok: false, status: 400, reason: "Unsupported event type" };
   }
 
   const record = body.record ?? body.new;
@@ -128,9 +150,11 @@ export function validateWebhookPayload(
 }
 
 /**
- * Builds deterministic idempotency key to prevent duplicate/replayed email dispatches.
+ * Builds deterministic idempotency key to prevent duplicate/replayed verification decision emails.
  */
-export function buildNotificationDedupKey(req: ValidatedWebhookRequest): string {
-  const action = req.eventType === "UPDATE" ? "UPDATE_ACCEPTED" : "INSERT";
-  return `${req.tableName}:${action}:${req.recordId}`;
+export function buildNotificationDedupKey(
+  req: ValidatedWebhookRequest,
+  decision: VerificationDecision
+): string {
+  return `${req.tableName}:DECISION_${decision.toUpperCase()}:${req.recordId}`;
 }

@@ -38,3 +38,6 @@ When `notify-exchange` claims a notification in `public.notification_dispatch_lo
      SET delivery_state = 'rejected'
      WHERE dedup_key = '<dedup_key>' AND delivery_state = 'unknown';
      ```
+
+## 25 December follow-up — newest only, no delayed popup resurrection
+The notification provider keeps a per-login latest-realtime timestamp watermark separate from the transient popup. Dismissing a popup does not clear this watermark or mark history as read. A delayed older realtime record remains in durable history without resurrecting a superseded popup; a genuinely newer record can still replace it. The actual provider test uses a 100-event out-of-order burst, verifies all 100 durable records in client history, one latest popup, dismissal, delayed older event retention, new event display, and account isolation. This is a component-level realtime callback simulation, not physical-device swipe or live network load testing.

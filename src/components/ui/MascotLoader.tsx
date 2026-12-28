@@ -1,12 +1,14 @@
 import * as React from "react"
 import { motion, AnimatePresence } from "motion/react"
 import { ZenwayMascot } from "./ZenwayMascot"
+import { PublicZenwayMascot } from "./PublicZenwayMascot"
 import { MASCOT_COLORS, prefersReducedMotion } from "./mascotConstants"
 
 interface MascotLoaderProps {
   message?: string
   className?: string
   fullscreen?: boolean
+  publicIdentity?: boolean
   minDuration?: number
   onMinDurationElapsed?: () => void
 }
@@ -29,6 +31,7 @@ export function MascotLoader({
   message,
   className = "",
   fullscreen = true,
+  publicIdentity = false,
   minDuration = 0,
   onMinDurationElapsed,
 }: MascotLoaderProps) {
@@ -83,7 +86,11 @@ export function MascotLoader({
           }}
           className="relative z-10"
         >
-          <ZenwayMascot pose="riding" size={240} className="w-64 sm:w-80 h-auto drop-shadow-xs" />
+          {publicIdentity ? (
+            <PublicZenwayMascot pose="riding" size={240} className="w-64 sm:w-80 h-auto drop-shadow-xs" />
+          ) : (
+            <ZenwayMascot pose="loader" size={240} className="w-64 sm:w-80 h-auto drop-shadow-xs" />
+          )}
         </motion.div>
 
         {/* Infinite Scrolling Road */}
