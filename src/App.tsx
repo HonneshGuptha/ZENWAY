@@ -8,6 +8,9 @@ import { ZenwayLogo } from "@/components/brand/ZenwayLogo"
 import { ThemeToggle } from "@/components/layout/ThemeToggle"
 import { MascotLoader } from "@/components/ui/MascotLoader"
 import { EntryIntro } from "@/components/ui/EntryIntro"
+import { StandalonePermissionOnboarding } from "@/components/onboarding/StandalonePermissionOnboarding"
+import { hasCompletedStandaloneOnboarding } from "@/utils/standaloneOnboarding"
+import { isStandaloneMode } from "@/hooks/usePwaInstall"
 import { hasSeenIntro } from "@/components/ui/mascotConstants"
 import { MascotNotificationToast } from "@/components/notifications/MascotNotificationToast"
 import { useAuth } from "@/context/AuthContext"
@@ -88,6 +91,13 @@ function App() {
       return false
     }
   })
+  const [showStandaloneOnboarding, setShowStandaloneOnboarding] = React.useState(() => {
+    try {
+      return isStandaloneMode() && !hasCompletedStandaloneOnboarding()
+    } catch {
+      return false
+    }
+  })
 
   // Optional: Listen for manual replay requests from UI
   React.useEffect(() => {
@@ -112,6 +122,11 @@ function App() {
         </div>
       ) : <MascotLoader message="Restoring Campus Session..." fullscreen={true} />
     )
+  }
+
+  // 3. First-launch permission onboarding in standalone installed PWA mode, before login
+  if (showStandaloneOnboarding && !user && !isAdminPath) {
+    return <StandalonePermissionOnboarding onComplete={() => setShowStandaloneOnboarding(false)} />
   }
 
   const isKnownAdminPath =

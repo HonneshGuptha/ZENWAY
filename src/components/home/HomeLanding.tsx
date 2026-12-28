@@ -27,7 +27,7 @@ import { ZenwayLogo } from "@/components/brand/ZenwayLogo"
 import type { NavTab } from "@/components/layout/Header"
 import { useRouter } from "@/context/RouterContext"
 import { useAuth } from "@/context/AuthContext"
-import { usePwaInstall } from "@/hooks/usePwaInstall"
+import { usePwaInstall, getInstallFallbackInstruction } from "@/hooks/usePwaInstall"
 import { EASE_APPLE, DURATION } from "@/lib/motion"
 import { clearIntroSeen } from "@/components/ui/mascotConstants"
 
@@ -77,7 +77,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
   const { navigate } = useRouter()
   const prefersReducedMotion = useReducedMotion()
   const { user, isVerified, isPending, isUnverified } = useAuth()
-  const { isInstalled, canPromptInstall, isIos, triggerInstall } = usePwaInstall()
+  const { isInstalled, canPromptInstall, isIos, installPlatform, triggerInstall } = usePwaInstall()
   const [showInstallHint, setShowInstallHint] = React.useState(false)
 
   const handleInstallClick = () => {
@@ -461,7 +461,7 @@ export function HomeLanding({ onNavigate }: HomeLandingProps) {
                   className="flex w-fit max-w-[calc(100vw-2rem)] items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs text-foreground shadow-sm"
                 >
                   <Share className="size-3.5 shrink-0 text-primary" />
-                  <span>{isIos ? "Tap Share → Add to Home Screen" : "Open in Chrome or Brave, then use the browser menu → Install app or Add to Home screen (if available)."}</span>
+                  <span>{isIos ? "Tap Share → Add to Home Screen" : getInstallFallbackInstruction(installPlatform)}</span>
                   <button
                     type="button"
                     aria-label="Close install hint"

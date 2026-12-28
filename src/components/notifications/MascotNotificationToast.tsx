@@ -1,6 +1,6 @@
 import { notificationWorkspaceUrl } from "@/utils/serviceWorkspace"
 import * as React from "react"
-import { motion } from "motion/react"
+import { motion, useMotionValue, useTransform } from "motion/react"
 import { useNotifications } from "@/context/NotificationContext"
 import { MascotKickVector } from "./MascotKickVector"
 import { useRouter } from "@/context/RouterContext"
@@ -63,21 +63,31 @@ export function MascotNotificationToast({ inline = false }: { inline?: boolean }
   const { navigate } = useRouter()
   const [reducedMotion] = React.useState(() => prefersReducedMotion())
   const [timeLeft, setTimeLeft] = React.useState(5000)
+  const [isDragging, setIsDragging] = React.useState(false)
+  const dragX = useMotionValue(0)
+  const mascotX = useTransform(dragX, (v) => (reducedMotion ? 0 : v * 0.85))
+  const mascotRotate = useTransform(dragX, [-120, 0, 120], reducedMotion ? [0, 0, 0] : [-18, 0, 18])
+  const mascotScale = useTransform(dragX, [-120, 0, 120], reducedMotion ? [1, 1, 1] : [1.06, 1, 1.06])
   const totalDuration = activeMascotNotification?.durationMs || 5000
 
-  // Reset timer on new notification during render
+  // Reset timer and drag state on new notification during render
   const [syncedNotificationId, setSyncedNotificationId] = React.useState<string | null>(null)
   const currentNotifId = activeMascotNotification?.id ?? null
   if (currentNotifId !== syncedNotificationId) {
     setSyncedNotificationId(currentNotifId)
+    setIsDragging(false)
     if (activeMascotNotification) {
       setTimeLeft(totalDuration)
     }
   }
 
-  // Count down unless paused or kicking
   React.useEffect(() => {
-    if (!activeMascotNotification || isHoverPaused || isKicking) return
+    dragX.set(0)
+  }, [currentNotifId, dragX])
+
+  // Count down unless paused, kicking, or actively dragging
+  React.useEffect(() => {
+    if (!activeMascotNotification || isHoverPaused || isKicking || isDragging) return
 
     const interval = setInterval(() => {
       setTimeLeft((prev) => {
@@ -90,7 +100,7 @@ export function MascotNotificationToast({ inline = false }: { inline?: boolean }
     }, 100)
 
     return () => clearInterval(interval)
-  }, [activeMascotNotification, isHoverPaused, isKicking])
+  }, [activeMascotNotification, isHoverPaused, isKicking, isDragging])
 
   // Trigger kick-dismiss outside setTimeLeft updater to avoid cross-component setState during render
   React.useEffect(() => {
@@ -210,12 +220,13 @@ export function MascotNotificationToast({ inline = false }: { inline?: boolean }
       aria-label="Campus Mascot Notifications"
     >
       <div className={inline ? "relative flex items-center gap-2" : "relative flex flex-col items-end"}>
-        {/* Animated Mascot Dropping Down / Striking */}
+        {/* Animated Mascot Dropping Down / Striking & Coordinated Swipe */}
         <motion.div
           key={`mascot-${activeMascotNotification.id}`}
           variants={mascotVariants}
           initial="initial"
           animate={isKicking ? "kickExit" : "animate"}
+          style={{ x: mascotX, rotate: mascotRotate, scale: mascotScale }}
           className={inline ? "relative shrink-0 z-20 pointer-events-none" : "relative -mb-3.5 mr-6 z-20 pointer-events-none"}
         >
           <MascotKickVector
@@ -245,10 +256,14 @@ export function MascotNotificationToast({ inline = false }: { inline?: boolean }
           drag="x"
           dragConstraints={{ left: 0, right: 0 }}
           dragElastic={0.55}
+          onDragStart={() => setIsDragging(true)}
           onDragEnd={(_, info) => {
-            if (Math.abs(info.offset.x) >= 65 || Math.abs(info.velocity.x) >= 700) dismissActiveNotification()
+            setIsDragging(false)
+            if (Math.abs(info.offset.x) >= 65 || Math.abs(info.velocity.x) >= 700) {
+              dismissActiveNotification()
+            }
           }}
-          style={{ touchAction: "pan-y" }}
+          style={{ x: dragX, touchAction: "pan-y" }}
           onMouseEnter={() => setIsHoverPaused(true)}
           onMouseLeave={() => setIsHoverPaused(false)}
           onFocus={() => setIsHoverPaused(true)}

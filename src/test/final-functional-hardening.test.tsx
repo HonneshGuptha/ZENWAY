@@ -17,6 +17,8 @@ vi.mock("@/context/AuthContext", () => ({ useAuth: () => auth }))
 vi.mock("sonner", () => ({ useSonner: () => sonner }))
 vi.mock("@/context/RouterContext", () => ({ useRouter: () => ({ navigate: vi.fn() }) }))
 vi.mock("motion/react", () => ({
+  useMotionValue: (initial: number) => ({ get: () => initial, set: vi.fn() }),
+  useTransform: (_mv: unknown, _inOrFn: unknown, out?: unknown) => (Array.isArray(out) ? out[1] : 0),
   motion: {
     div: ({ children, onDragEnd, variants: _v, initial: _i, animate: _a, drag: _d, dragConstraints: _dc, dragElastic: _de, ...rest }: any) => {
       if (typeof onDragEnd === "function") dragHandlers.onDragEnd = onDragEnd
