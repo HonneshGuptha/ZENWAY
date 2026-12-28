@@ -815,17 +815,17 @@ export function CarryPage() {
               {filteredRequests.map((req) => {
                 const isRequester = user?.id === req.requester_id
                 return (
-                  <Card key={req.id} className="border-border/80 flex flex-col justify-between overflow-hidden shadow-xs hover:border-primary/40 transition-all">
-                    <CardHeader className="p-4 pb-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <CardTitle className="text-base font-semibold truncate text-foreground">
+                  <Card key={req.id} className="min-w-0 border-border/80 flex flex-col justify-between overflow-hidden shadow-xs hover:border-primary/40 transition-all">
+                    <CardHeader className="p-4 pb-2 min-w-0">
+                      <div className="flex items-start justify-between gap-2 min-w-0">
+                        <CardTitle className="min-w-0 flex-1 text-base font-semibold truncate text-foreground">
                           {req.item_title}
                         </CardTitle>
-                        <Badge className="text-[10px] capitalize font-bold">
+                        <Badge className="shrink-0 whitespace-nowrap text-[10px] capitalize font-bold">
                           {req.item_size.replace(/_/g, " ")}
                         </Badge>
                       </div>
-                      <CardDescription className="text-xs line-clamp-1">
+                      <CardDescription className="text-xs line-clamp-1 break-words">
                         {req.item_description || "Peer delivery request"}
                       </CardDescription>
                     </CardHeader>

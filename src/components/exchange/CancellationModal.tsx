@@ -67,16 +67,15 @@ export function CancellationModal({
         throw rpcErr
       }
 
-      // 2. Audit log via authorized server-side RPC (non-blocking)
-      try {
-        await (supabase.rpc as any)("log_exchange_cancellation", {
-          p_service: service,
-          p_request_id: requestId,
-          p_category: reasonCategory,
-          p_explanation: explanation.trim(),
-        })
-      } catch (logErr) {
-        console.warn("[Cancellation] Audit log notice:", logErr)
+      // 2. Audit log via authorized server-side RPC (idempotent enrichment, non-blocking)
+      const { error: logErr } = await (supabase.rpc as any)("log_exchange_cancellation", {
+        p_service: service,
+        p_request_id: requestId,
+        p_category: reasonCategory,
+        p_explanation: explanation.trim(),
+      })
+      if (logErr) {
+        console.warn("[Cancellation] Audit log notice:", logErr.message || logErr)
       }
 
       toast.success("Transaction cancelled. Availability and audit records updated.")
